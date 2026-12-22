@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+:root {
+  --se-bg: #f0f7ff;
+  --se-surface: #ffffff;
+  --se-surface-soft: #eff6ff;
+  --se-border: #bfdbfe;
+  --se-text: #0f172a;
+  --se-text-muted: #334155;
+  --se-accent: #2563eb;
+  --se-accent-hover: #1d4ed8;
+  --se-accent-text: #ffffff;
+  --se-danger: #dc2626;
+  --se-danger-hover: #b91c1c;
+  --se-danger-soft: #fef2f2;
+  --se-success: #15803d;
+  --se-success-soft: #f0fdf4;
+  --se-focus: #1d4ed8;
+  --btn-min-h: 3rem;
+  --card-min-h: 7rem;
+  --card-pad: 1rem;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Telugu", sans-serif;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color: var(--se-text);
+  background-color: var(--se-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+html[data-font-size="normal"] {
+  font-size: 16px;
+}
+
+html[data-font-size="large"] {
+  font-size: 19px;
+}
+
+html[data-font-size="xlarge"] {
+  font-size: 22px;
+}
+
+html[data-button-size="normal"] {
+  --btn-min-h: 3rem;
+  --card-min-h: 7rem;
+  --card-pad: 1rem;
+}
+
+html[data-button-size="large"] {
+  --btn-min-h: 3.75rem;
+  --card-min-h: 8.75rem;
+  --card-pad: 1.25rem;
+}
+
+html[data-button-size="xlarge"] {
+  --btn-min-h: 4.5rem;
+  --card-min-h: 10.5rem;
+  --card-pad: 1.5rem;
+}
+
+html[data-high-contrast="true"] {
+  --se-bg: #ffffff;
+  --se-surface: #ffffff;
+  --se-surface-soft: #f8fafc;
+  --se-border: #000000;
+  --se-text: #000000;
+  --se-text-muted: #000000;
+  --se-accent: #002b80;
+  --se-accent-hover: #001a4d;
+  --se-accent-text: #ffffff;
+  --se-danger: #990000;
+  --se-danger-hover: #660000;
+  --se-danger-soft: #fff0f0;
+  --se-success: #005a1e;
+  --se-success-soft: #eefbf2;
+  --se-focus: #ff0055;
+}
+
+html[data-high-contrast="true"] .se-card,
+html[data-high-contrast="true"] .se-btn {
+  border-width: 2px;
+  border-color: #000000;
+  box-shadow: none;
+}
+
+html[data-high-contrast="true"] .se-btn-primary {
+  background-color: var(--se-accent) !important;
+  color: #ffffff !important;
+  border-color: #000000 !important;
+}
+
+html[data-high-contrast="true"] input,
+html[data-high-contrast="true"] select,
+html[data-high-contrast="true"] textarea {
+  border-width: 2px;
+  border-color: #000000;
+  background-color: #ffffff;
+  color: #000000;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  background-color: var(--se-bg);
+  color: var(--se-text);
+}
+
+/* Accessible focus indicator */
+:where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--se-focus);
+  outline-offset: 3px;
+}
+
+/* Visually hidden utility for screen readers & skip links */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.se-btn-target {
+  min-height: var(--btn-min-h);
+}
+
+.se-card-target {
+  min-height: var(--card-min-h);
+  padding: var(--card-pad);
+}
+
+.se-transition {
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .se-transition {
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-property: color, background-color, border-color !important;
+  scroll-behavior: auto !important;
+}
+
+@media (forced-colors: active) {
+  .se-card,
+  .se-btn {
+    border: 2px solid ButtonText;
+  }
+  :where(a:any-link, button, input, select, textarea):focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.6);
+}

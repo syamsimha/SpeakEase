@@ -1,0 +1,75 @@
+import type { CategoryDefinition } from '../types';
+
+export const CATEGORIES: CategoryDefinition[] = [
+  {
+    id: 'water',
+    symbol: 'droplet',
+    colorClass: 'text-blue-700',
+    bgClass: 'bg-blue-50',
+    borderClass: 'border-blue-200',
+  },
+  {
+    id: 'food',
+    symbol: 'utensils',
+    colorClass: 'text-amber-800',
+    bgClass: 'bg-amber-50',
+    borderClass: 'border-amber-200',
+  },
+  {
+    id: 'bathroom',
+    symbol: 'bath',
+    colorClass: 'text-cyan-800',
+    bgClass: 'bg-cyan-50',
+    borderClass: 'border-cyan-200',
+  },
+  {
+    id: 'help',
+    symbol: 'hand-helping',
+    colorClass: 'text-indigo-800',
+    bgClass: 'bg-indigo-50',
+    borderClass: 'border-indigo-200',
+  },
+  {
+    id: 'feelings',
+    symbol: 'heart',
+    colorClass: 'text-rose-800',
+    bgClass: 'bg-rose-50',
+    borderClass: 'border-rose-200',
+  },
+  {
+    id: 'health',
+    symbol: 'stethoscope',
+    colorClass: 'text-emerald-800',
+    bgClass: 'bg-emerald-50',
+    borderClass: 'border-emerald-200',
+  },
+  {
+    id: 'people',
+    symbol: 'users',
+    colorClass: 'text-violet-800',
+    bgClass: 'bg-violet-50',
+    borderClass: 'border-violet-200',
+  },
+  {
+    id: 'daily',
+    symbol: 'sun',
+    colorClass: 'text-sky-800',
+    bgClass: 'bg-sky-50',
+    borderClass: 'border-sky-200',
+  },
+  {
+    id: 'social',
+    symbol: 'message-circle',
+    colorClass: 'text-teal-800',
+    bgClass: 'bg-teal-50',
+    borderClass: 'border-teal-200',
+  },
+  {
+    id: 'emergency',
+    symbol: 'alert-triangle',
+    colorClass: 'text-red-700',
+    bgClass: 'bg-red-50',
+    borderClass: 'border-red-300',
+    isEmergency: true,
+  },
+];
