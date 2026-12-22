@@ -51,17 +51,27 @@ export function HomePage() {
           <p className="mt-1 text-base text-[var(--se-text-muted)]">{t.home.subtitle}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setEmergencyOpen(true)}
-          className="se-btn se-btn-target se-transition flex items-center justify-center gap-3 rounded-2xl border-2 border-red-400 bg-[var(--se-danger)] px-5 py-3 text-left text-white shadow-sm hover:bg-[var(--se-danger-hover)]"
-        >
-          <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
-          <div>
-            <span className="block text-base font-extrabold">{t.home.emergencyBtn}</span>
-            <span className="block text-xs text-red-100">{t.home.emergencyDesc}</span>
-          </div>
-        </button>
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={() => setEmergencyOpen(true)}
+            className="se-btn se-btn-target se-transition flex items-center justify-center gap-3 rounded-2xl border-2 border-red-400 bg-[var(--se-danger)] px-5 py-3 text-left text-white shadow-sm hover:bg-[var(--se-danger-hover)]"
+          >
+            <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
+            <div>
+              <span className="block text-base font-extrabold">{t.home.emergencyBtn}</span>
+              <span className="block text-xs text-red-100">{t.home.emergencyDesc}</span>
+            </div>
+          </button>
+
+          <Link
+            to="/emergency"
+            className="se-btn se-btn-target se-transition flex items-center justify-center gap-2 rounded-2xl border-2 border-red-300 bg-[var(--se-danger-soft)] px-4 py-3 text-sm font-extrabold text-red-900 hover:bg-red-100"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--se-danger)]" aria-hidden="true" />
+            <span>{t.emergency.homeDashboardLink}</span>
+          </Link>
+        </div>
       </div>
 
       {/* Quick Communication Section */}

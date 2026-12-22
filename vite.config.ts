@@ -2,7 +2,130 @@ import fs from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { handleAdminConfigRequest } from './api/admin-config.ts';
+import { handleEmergencyEscalateRequest } from './api/emergency-escalate.ts';
+import { handleExotelWebhookRequest } from './api/exotel-webhook.ts';
+import { isAdminAuthConfigured } from './server/adminAuth.ts';
+import {
+  handleEmergencyAlertPost,
+  handleEmergencyStatus,
+} from './server/emergencyApiHandler.ts';
+import { getExotelConfig } from './server/exotelService.ts';
+import { getMsg91Config } from './server/msg91Service.ts';
+import {
+  getPublicFirebaseWebConfig,
+  isEncryptedStoreAvailable,
+  isProductionModeActive,
+} from './server/secretStore.ts';
+
+function speakeaseEmergencyApiPlugin(mode: string): Plugin {
+  return {
+    name: 'speakease-emergency-api',
+    configureServer(server) {
+      const env = loadEnv(mode, process.cwd(), '');
+
+      const getRuntimeEnv = (): Record<string, string | undefined> => ({
+        ...process.env,
+        ...env,
+      });
+
+      const sendJson = (
+        res: import('node:http').ServerResponse,
+        statusCode: number,
+        body: Record<string, unknown>,
+      ) => {
+        res.statusCode = statusCode;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify(body));
+      };
+
+      server.middlewares.use('/api/health', (_req, res) => {
+        const runtimeEnv = getRuntimeEnv();
+        sendJson(res, 200, {
+          ok: true,
+          service: 'speakease-backend',
+          timestamp: new Date().toISOString(),
+          adminAuth: isAdminAuthConfigured(runtimeEnv),
+          encryptedStore: isEncryptedStoreAvailable(runtimeEnv),
+          firebaseConfigured: getPublicFirebaseWebConfig(runtimeEnv).configured,
+          exotelConfigured: getExotelConfig(runtimeEnv).configured,
+          msg91Configured: getMsg91Config(runtimeEnv).configured,
+          productionModeEnabled: isProductionModeActive(runtimeEnv),
+        });
+      });
+
+      server.middlewares.use('/api/public-config', (_req, res) => {
+        const runtimeEnv = getRuntimeEnv();
+        sendJson(res, 200, {
+          firebase: getPublicFirebaseWebConfig(runtimeEnv),
+          productionModeEnabled: isProductionModeActive(runtimeEnv),
+        });
+      });
+
+      server.middlewares.use('/api/admin-config', (req, res) => {
+        void handleAdminConfigRequest(req, res, getRuntimeEnv());
+      });
+
+      server.middlewares.use('/api/emergency-escalate', (req, res) => {
+        void handleEmergencyEscalateRequest(req, res, getRuntimeEnv());
+      });
+
+      server.middlewares.use('/api/exotel-webhook', (req, res) => {
+        void handleExotelWebhookRequest(req, res, getRuntimeEnv());
+      });
+
+      server.middlewares.use('/api/emergency-alert', (req, res, next) => {
+        const method = (req.method ?? 'GET').toUpperCase();
+        const runtimeEnv = getRuntimeEnv();
+
+        if (method === 'GET') {
+          const result = handleEmergencyStatus(runtimeEnv);
+          sendJson(res, result.statusCode, result.body);
+          return;
+        }
+
+        if (method === 'POST') {
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) => chunks.push(chunk));
+          req.on('end', () => {
+            void (async () => {
+              try {
+                const raw = Buffer.concat(chunks).toString('utf-8');
+                const parsed = raw ? JSON.parse(raw) : {};
+                const result = await handleEmergencyAlertPost(parsed, runtimeEnv);
+                sendJson(res, result.statusCode, result.body);
+              } catch {
+                sendJson(res, 400, {
+                  ok: false,
+                  configured: false,
+                  error: 'Invalid JSON request body.',
+                });
+              }
+            })();
+          });
+          req.on('error', () => {
+            sendJson(res, 400, {
+              ok: false,
+              configured: false,
+              error: 'Failed to read request body.',
+            });
+          });
+          return;
+        }
+
+        if (method === 'OPTIONS') {
+          next();
+          return;
+        }
+
+        res.setHeader('Allow', 'GET, POST');
+        sendJson(res, 405, { ok: false, error: `Method ${method} not allowed.` });
+      });
+    },
+  };
+}
 
 function speakeaseOfflinePlugin(): Plugin {
   return {
@@ -42,6 +165,11 @@ function speakeaseOfflinePlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), speakeaseOfflinePlugin()],
-});
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    speakeaseOfflinePlugin(),
+    speakeaseEmergencyApiPlugin(mode),
+  ],
+}));

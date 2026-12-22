@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin'
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // User profiles — readable/writable only by the owner or an admin
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Registered caregivers — owned by userId, readable by caregiver themselves
+    match /caregivers/{caregiverId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.caregiverUid == request.auth.uid
+        )
+      );
+      allow create, update: if isAdmin() || (
+        isSignedIn() && request.resource.data.ownerUid == request.auth.uid
+      );
+      allow delete: if isAdmin() || (
+        isSignedIn() && resource.data.ownerUid == request.auth.uid
+      );
+    }
+
+    // Emergency requests — real-time reads for owner, assigned caregivers, and admins.
+    // Writes to escalation / acceptedBy are restricted to backend service account or admins.
+    match /emergencyRequests/{emergencyId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          request.auth.uid in resource.data.authorizedCaregiverUids
+        )
+      );
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.acceptedBy == null
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Admin audit logs — strictly append-only from server / admin read-only
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -3,13 +3,20 @@ import type { TranslationDictionary } from '../data/translations';
 import type { SpeechIssue } from '../hooks/useSpeech';
 import type { SentenceToken } from '../services/sentence';
 import type {
+  CaregiverSlotNumber,
   CategoryId,
   CommunicationItem,
   CustomCategory,
+  EmergencyAlertState,
+  EmergencyCaregiver,
+  EmergencyLocation,
+  EmergencyNetworkConfig,
+  EmergencyUserContact,
   FavoriteEntry,
   Language,
   RecentCommunicationEntry,
   SavedPhrase,
+  SmsServiceStatus,
   SymbolName,
   UserMode,
   UserPreferences,
@@ -53,6 +60,25 @@ export interface AppContextValue {
   toast: ToastMessage | null;
   emergencyOpen: boolean;
   setEmergencyOpen: (open: boolean) => void;
+  emergencyNetwork: EmergencyNetworkConfig;
+  emergencyAlert: EmergencyAlertState;
+  smsServiceStatus: SmsServiceStatus;
+  saveEmergencyCaregiver: (caregiver: EmergencyCaregiver) => Promise<boolean>;
+  clearEmergencyCaregiver: (slot: CaregiverSlotNumber) => Promise<boolean>;
+  saveEmergencyUserContact: (contact: EmergencyUserContact) => Promise<boolean>;
+  refreshSmsServiceStatus: () => Promise<void>;
+  triggerEmergencyWorkflow: (item: {
+    id: string;
+    label: string;
+    phrase: string;
+  }) => Promise<void>;
+  detectEmergencyLocation: () => Promise<EmergencyLocation>;
+  setManualEmergencyLocation: (address: string) => void;
+  retryEmergencyNotifications: (overrideLocation?: EmergencyLocation) => Promise<void>;
+  markCaregiverDialerOpened: (slot: CaregiverSlotNumber) => void;
+  startCallAllQueue: () => void;
+  setCallAllQueueIndex: (index: number | null) => void;
+  clearEmergencyAlert: () => void;
   showToast: (text: string, variant?: 'success' | 'error' | 'info') => void;
   dismissToast: () => void;
   clearActiveMessage: () => void;

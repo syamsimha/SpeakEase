@@ -216,6 +216,97 @@ export interface TranslationDictionary {
     closeBtn: string;
     noAutoCallNotice: string;
     speakEmergency: string;
+    openDashboardBtn: string;
+    dashboardTitle: string;
+    dashboardSubtitle: string;
+    backHomeBtn: string;
+    resetAlertBtn: string;
+    statusLabel: string;
+    statusIdle: string;
+    statusLocating: string;
+    statusNotifying: string;
+    statusActive: string;
+    statusPartial: string;
+    statusAttention: string;
+    triggerSectionTitle: string;
+    triggerSectionDesc: string;
+    activeTypeLabel: string;
+    noActiveAlert: string;
+    locationTitle: string;
+    locationIdle: string;
+    locationDetecting: string;
+    locationDetected: string;
+    locationDenied: string;
+    locationUnavailable: string;
+    locationManual: string;
+    detectLocationBtn: string;
+    refreshLocationBtn: string;
+    coordinatesLabel: string;
+    accuracyLabel: string;
+    openMapsBtn: string;
+    manualLocationLabel: string;
+    manualLocationPlaceholder: string;
+    saveManualLocationBtn: string;
+    sendUpdatedLocationBtn: string;
+    notificationsTitle: string;
+    serviceConfigured: string;
+    serviceNotConfigured: string;
+    serviceOffline: string;
+    serviceChecking: string;
+    retryNotificationsBtn: string;
+    copyMessageBtn: string;
+    messageCopied: string;
+    messagePreviewTitle: string;
+    notifIdle: string;
+    notifSending: string;
+    notifSent: string;
+    notifFailed: string;
+    notifNotConfigured: string;
+    notifOffline: string;
+    notifSkipped: string;
+    networkTitle: string;
+    networkSubtitle: string;
+    caregiverSlot: string;
+    caregiverNameLabel: string;
+    caregiverNamePlaceholder: string;
+    caregiverPhoneLabel: string;
+    caregiverPhonePlaceholder: string;
+    userContactTitle: string;
+    userContactDesc: string;
+    userNameLabel: string;
+    userNamePlaceholder: string;
+    userPhoneLabel: string;
+    userPhonePlaceholder: string;
+    saveContactBtn: string;
+    editContactBtn: string;
+    cancelBtn: string;
+    clearSlotBtn: string;
+    saveUserContactBtn: string;
+    contactSavedToast: string;
+    contactClearedToast: string;
+    userContactSavedToast: string;
+    invalidPhoneError: string;
+    missingNameOrPhoneError: string;
+    noRegisteredPhone: string;
+    securityNotice: string;
+    callCaregiverBtn: string;
+    callAllBtn: string;
+    callQueueTitle: string;
+    callQueueNextBtn: string;
+    callQueuePrevBtn: string;
+    callQueueDoneBtn: string;
+    callQueueStepLabel: string;
+    callStatusNotCalled: string;
+    callStatusDialerOpened: string;
+    openSmsAppBtn: string;
+    manageContactsBtn: string;
+    hideContactsBtn: string;
+    noCaregiversConfigured: string;
+    honestyNotice: string;
+    homeDashboardLink: string;
+    boardAlertBanner: string;
+    viewEmergencyDashboard: string;
+    registeredCountLabel: string;
   };
   speech: {
     unavailableTitle: string;
@@ -440,10 +531,101 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     },
     emergency: {
       modalTitle: 'Emergency Communication',
-      modalSubtitle: 'Tap a message to speak it aloud and display it clearly.',
+      modalSubtitle: 'Tap a message to speak it aloud and alert your emergency caregiver network.',
       closeBtn: 'Close',
       noAutoCallNotice: 'Note: SpeakEase does not automatically dial emergency services. Use your phone to call local emergency numbers if needed.',
       speakEmergency: 'Speak Message',
+      openDashboardBtn: 'Open Emergency Dashboard',
+      dashboardTitle: 'Emergency Caregiver Dashboard',
+      dashboardSubtitle: 'Monitor alert status, share your location, notify all four caregivers, and start phone calls.',
+      backHomeBtn: 'Back to Home',
+      resetAlertBtn: 'Clear Alert',
+      statusLabel: 'Emergency Status',
+      statusIdle: 'Standby — Ready',
+      statusLocating: 'Detecting GPS Location…',
+      statusNotifying: 'Sending Alerts…',
+      statusActive: 'Alert Sent to Registered Caregivers',
+      statusPartial: 'Partial Alert — Action Needed',
+      statusAttention: 'Not Sent — Action Needed',
+      triggerSectionTitle: 'Emergency Alert Triggers',
+      triggerSectionDesc: 'Tapping any button speaks the message aloud, checks your GPS location, and sends alerts to all registered caregivers.',
+      activeTypeLabel: 'Emergency Type',
+      noActiveAlert: 'No emergency alert triggered yet.',
+      locationTitle: 'Current Location',
+      locationIdle: 'Location has not been requested yet.',
+      locationDetecting: 'Requesting GPS location permission…',
+      locationDetected: 'GPS location detected',
+      locationDenied: 'GPS permission denied. Enter your location manually below.',
+      locationUnavailable: 'GPS location unavailable. Enter your location manually below.',
+      locationManual: 'Manual location entered',
+      detectLocationBtn: 'Detect GPS Location',
+      refreshLocationBtn: 'Refresh GPS',
+      coordinatesLabel: 'Coordinates',
+      accuracyLabel: 'Accuracy',
+      openMapsBtn: 'Open in Google Maps',
+      manualLocationLabel: 'Manual location / address / landmark',
+      manualLocationPlaceholder: 'Example: Flat 204, Green Park Apartments, Madhapur, Hyderabad',
+      saveManualLocationBtn: 'Save Manual Location',
+      sendUpdatedLocationBtn: 'Notify Caregivers with Updated Location',
+      notificationsTitle: 'Caregiver Notification Status',
+      serviceConfigured: 'SMS backend configured (Twilio)',
+      serviceNotConfigured: 'SMS backend not configured — real SMS cannot be sent until server environment variables are set.',
+      serviceOffline: 'Offline — SMS alerts cannot be sent without internet.',
+      serviceChecking: 'Checking SMS backend status…',
+      retryNotificationsBtn: 'Retry Sending Alerts',
+      copyMessageBtn: 'Copy Alert Message',
+      messageCopied: 'Emergency message copied.',
+      messagePreviewTitle: 'Emergency Message Preview',
+      notifIdle: 'Not sent',
+      notifSending: 'Sending…',
+      notifSent: 'SMS Sent',
+      notifFailed: 'Failed',
+      notifNotConfigured: 'Not configured',
+      notifOffline: 'Offline',
+      notifSkipped: 'Not registered',
+      networkTitle: '4-Member Emergency Caregiver Network',
+      networkSubtitle: 'Register up to four trusted caregivers with their mobile numbers (include country code, e.g. +91... or +1...).',
+      caregiverSlot: 'Caregiver',
+      caregiverNameLabel: 'Name',
+      caregiverNamePlaceholder: 'Enter caregiver name',
+      caregiverPhoneLabel: 'Mobile Number',
+      caregiverPhonePlaceholder: 'Example: +919876543210',
+      userContactTitle: 'Your Contact Information (Optional)',
+      userContactDesc: 'Included in emergency notifications so caregivers know who needs help and how to call back.',
+      userNameLabel: 'Your Name',
+      userNamePlaceholder: 'Enter your name',
+      userPhoneLabel: 'Your Mobile Number',
+      userPhonePlaceholder: 'Example: +919876543210',
+      saveContactBtn: 'Save Contact',
+      editContactBtn: 'Edit Contact',
+      cancelBtn: 'Cancel',
+      clearSlotBtn: 'Clear',
+      saveUserContactBtn: 'Save My Contact',
+      contactSavedToast: 'Caregiver contact saved securely on this device.',
+      contactClearedToast: 'Caregiver slot cleared.',
+      userContactSavedToast: 'Your contact information has been saved.',
+      invalidPhoneError: 'Please enter a valid mobile number (7 to 15 digits, optional leading +).',
+      missingNameOrPhoneError: 'Please enter both a name and a mobile number.',
+      noRegisteredPhone: 'No number registered',
+      securityNotice: 'Privacy & Security: Caregiver contacts are stored locally on this device (encrypted with AES-GCM when supported) and never contain hardcoded numbers. SMS credentials stay strictly on the server.',
+      callCaregiverBtn: 'Call Caregiver',
+      callAllBtn: 'Call All Caregivers',
+      callQueueTitle: 'Sequential Calling Helper',
+      callQueueNextBtn: 'Next Caregiver',
+      callQueuePrevBtn: 'Previous',
+      callQueueDoneBtn: 'Finish Calling',
+      callQueueStepLabel: 'Calling step',
+      callStatusNotCalled: 'Not called',
+      callStatusDialerOpened: 'Dialer opened',
+      openSmsAppBtn: 'Open Phone SMS App',
+      manageContactsBtn: 'Manage Caregiver Contacts',
+      hideContactsBtn: 'Hide Contact Editor',
+      noCaregiversConfigured: 'No caregiver phone numbers are registered yet. Add up to four caregivers to enable alerts and quick calling.',
+      honestyNotice: 'Important: Opening the phone dialer or SMS app does NOT automatically confirm a call connected or message delivered. SMS status only shows "SMS Sent" after the configured backend returns confirmation from the provider.',
+      homeDashboardLink: 'Emergency Dashboard',
+      boardAlertBanner: 'Emergency workflow started for this alert.',
+      viewEmergencyDashboard: 'View Dashboard',
+      registeredCountLabel: 'registered',
     },
     speech: {
       unavailableTitle: 'Speech synthesis unavailable',
@@ -666,10 +848,101 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     },
     emergency: {
       modalTitle: 'అత్యవసర కమ్యూనికేషన్',
-      modalSubtitle: 'బిగ్గరగా చెప్పడానికి మరియు స్క్రీన్‌పై చూపడానికి సందేశాన్ని నొక్కండి.',
+      modalSubtitle: 'బిగ్గరగా చెప్పడానికి మరియు మీ సంరక్షకుల నెట్‌వర్క్‌కు తెలియజేయడానికి సందేశాన్ని నొక్కండి.',
       closeBtn: 'మూసివేయి',
       noAutoCallNotice: 'గమనిక: SpeakEase స్వయంచాలకంగా ఎమర్జెన్సీ నంబర్లకు కాల్ చేయదు. అవసరమైతే మీ ఫోన్ ద్వారా కాల్ చేయండి.',
       speakEmergency: 'సందేశం వినిపించు',
+      openDashboardBtn: 'ఎమర్జెన్సీ డ్యాష్‌బోర్డ్ తెరవండి',
+      dashboardTitle: 'అత్యవసర సంరక్షకుల డ్యాష్‌బోర్డ్',
+      dashboardSubtitle: 'అలర్ట్ స్థితిని చూడండి, లొకేషన్ పంచుకోండి, నలుగురు సంరక్షకులకు తెలియజేసి కాల్ చేయండి.',
+      backHomeBtn: 'హోమ్‌కు తిరిగి వెళ్ళండి',
+      resetAlertBtn: 'అలర్ట్ క్లియర్ చేయి',
+      statusLabel: 'అత్యవసర స్థితి',
+      statusIdle: 'సిద్ధంగా ఉంది',
+      statusLocating: 'GPS లొకేషన్ గుర్తిస్తోంది…',
+      statusNotifying: 'సందేశాలు పంపుతోంది…',
+      statusActive: 'నమోదు చేసిన సంరక్షకులకు SMS పంపబడింది',
+      statusPartial: 'పాక్షికంగా పంపబడింది — చర్య అవసరం',
+      statusAttention: 'పంపబడలేదు — చర్య అవసరం',
+      triggerSectionTitle: 'అత్యవసర అలర్ట్ బటన్లు',
+      triggerSectionDesc: 'ఏదైనా బటన్ నొక్కితే సందేశం వినిపిస్తుంది, GPS లొకేషన్ తీసుకుని, నలుగురు సంరక్షకులకు అలర్ట్ పంపడానికి ప్రయత్నిస్తుంది.',
+      activeTypeLabel: 'అత్యవసర రకం',
+      noActiveAlert: 'ఇంకా అత్యవసర అలర్ట్ ప్రారంభించలేదు.',
+      locationTitle: 'ప్రస్తుత లొకేషన్',
+      locationIdle: 'లొకేషన్ ఇంకా అభ్యర్థించబడలేదు.',
+      locationDetecting: 'GPS లొకేషన్ అనుమతి అభ్యర్థిస్తోంది…',
+      locationDetected: 'GPS లొకేషన్ గుర్తించబడింది',
+      locationDenied: 'GPS అనుమతి నిరాకరించబడింది. దయచేసి మీ లొకేషన్‌ను మాన్యువల్‌గా నమోదు చేయండి.',
+      locationUnavailable: 'GPS లొకేషన్ అందుబాటులో లేదు. దయచేసి మాన్యువల్‌గా నమోదు చేయండి.',
+      locationManual: 'మాన్యువల్ లొకేషన్ నమోదు చేయబడింది',
+      detectLocationBtn: 'GPS లొకేషన్ గుర్తించు',
+      refreshLocationBtn: 'GPS రిఫ్రెష్ చేయి',
+      coordinatesLabel: 'కోఆర్డినేట్లు',
+      accuracyLabel: 'ఖచ్చితత్వం',
+      openMapsBtn: 'Google Maps లో తెరవండి',
+      manualLocationLabel: 'మాన్యువల్ లొకేషన్ / చిరునామా / గుర్తు',
+      manualLocationPlaceholder: 'ఉదాహరణ: ఫ్లాట్ 204, మాదాపూర్, హైదరాబాద్',
+      saveManualLocationBtn: 'మాన్యువల్ లొకేషన్ సేవ్ చేయి',
+      sendUpdatedLocationBtn: 'కొత్త లొకేషన్‌తో అలర్ట్ పంపు',
+      notificationsTitle: 'సంరక్షకుల నోటిఫికేషన్ స్థితి',
+      serviceConfigured: 'SMS బ్యాకెండ్ సిద్ధంగా ఉంది (Twilio)',
+      serviceNotConfigured: 'SMS బ్యాకెండ్ ఇంకా సెటప్ చేయబడలేదు — సర్వర్ ఎన్విరాన్‌మెంట్ వేరియబుల్స్ సెట్ చేసే వరకు నిజమైన SMS పంపబడదు.',
+      serviceOffline: 'ఆఫ్‌లైన్ — ఇంటర్నెట్ లేకుండా SMS పంపబడదు.',
+      serviceChecking: 'SMS బ్యాకెండ్ స్థితిని తనిఖీ చేస్తోంది…',
+      retryNotificationsBtn: 'మళ్ళీ అలర్ట్ పంపు',
+      copyMessageBtn: 'అలర్ట్ సందేశం కాపీ చేయి',
+      messageCopied: 'అత్యవసర సందేశం కాపీ చేయబడింది.',
+      messagePreviewTitle: 'అత్యవసర సందేశం',
+      notifIdle: 'పంపలేదు',
+      notifSending: 'పంపుతోంది…',
+      notifSent: 'SMS పంపబడింది',
+      notifFailed: 'విఫలమైంది',
+      notifNotConfigured: 'సెటప్ చేయలేదు',
+      notifOffline: 'ఆఫ్‌లైన్',
+      notifSkipped: 'నమోదు కాలేదు',
+      networkTitle: '4-సభ్యుల అత్యవసర సంరక్షకుల నెట్‌వర్క్',
+      networkSubtitle: 'నలుగురు నమ్మకమైన సంరక్షకుల పేర్లు మరియు మొబైల్ నంబర్లు నమోదు చేయండి (దేశం కోడ్‌తో ఉదా: +91...).',
+      caregiverSlot: 'సంరక్షకుడు',
+      caregiverNameLabel: 'పేరు',
+      caregiverNamePlaceholder: 'సంరక్షకుల పేరు నమోదు చేయండి',
+      caregiverPhoneLabel: 'మొబైల్ నంబర్',
+      caregiverPhonePlaceholder: 'ఉదాహరణ: +919876543210',
+      userContactTitle: 'మీ సంప్రదింపు సమాచారం (ఐచ్ఛికం)',
+      userContactDesc: 'సహాయం ఎవరికి కావాలో తెలియడానికి అత్యవసర సందేశంలో ఇది జోడించబడుతుంది.',
+      userNameLabel: 'మీ పేరు',
+      userNamePlaceholder: 'మీ పేరు నమోదు చేయండి',
+      userPhoneLabel: 'మీ మొబైల్ నంబర్',
+      userPhonePlaceholder: 'ఉదాహరణ: +919876543210',
+      saveContactBtn: 'సంప్రదింపును సేవ్ చేయి',
+      editContactBtn: 'నంబర్ మార్చు',
+      cancelBtn: 'రద్దు',
+      clearSlotBtn: 'క్లియర్',
+      saveUserContactBtn: 'నా వివరాలు సేవ్ చేయి',
+      contactSavedToast: 'సంరక్షకుల వివరాలు ఈ పరికరంలో భద్రంగా సేవ్ చేయబడ్డాయి.',
+      contactClearedToast: 'సంరక్షకుల స్లాట్ క్లియర్ చేయబడింది.',
+      userContactSavedToast: 'మీ సంప్రదింపు వివరాలు సేవ్ చేయబడ్డాయి.',
+      invalidPhoneError: 'దయచేసి సరైన మొబైల్ నంబర్ నమోదు చేయండి (7 నుండి 15 అంకెలు, ముందు + ఉండవచ్చు).',
+      missingNameOrPhoneError: 'దయచేసి పేరు మరియు మొబైల్ నంబర్ రెండూ నమోదు చేయండి.',
+      noRegisteredPhone: 'నంబర్ నమోదు కాలేదు',
+      securityNotice: 'గోప్యత & భద్రత: సంరక్షకుల నంబర్లు ఈ పరికరంలోనే సురక్షితంగా నిల్వ చేయబడతాయి మరియు ఏ నంబర్లూ ముందుగా హార్డ్‌కోడ్ చేయబడలేదు. SMS API కీలు సర్వర్‌లో మాత్రమే ఉంటాయి.',
+      callCaregiverBtn: 'సంరక్షకుడికి కాల్ చేయి',
+      callAllBtn: 'అందరికీ ఒక్కొక్కరిగా కాల్ చేయి',
+      callQueueTitle: 'వరుస కాల్ సహాయకుడు',
+      callQueueNextBtn: 'తదుపరి సంరక్షకుడు',
+      callQueuePrevBtn: 'మునుపటి',
+      callQueueDoneBtn: 'ముగించు',
+      callQueueStepLabel: 'కాల్ దశ',
+      callStatusNotCalled: 'కాల్ చేయలేదు',
+      callStatusDialerOpened: 'డయలర్ తెరవబడింది',
+      openSmsAppBtn: 'ఫోన్ SMS యాప్ తెరవండి',
+      manageContactsBtn: 'సంరక్షకుల నంబర్లను నిర్వహించండి',
+      hideContactsBtn: 'కాంటాక్ట్ ఫారమ్ దాచు',
+      noCaregiversConfigured: 'ఇంకా ఏ సంరక్షకుల నంబర్లూ నమోదు కాలేదు. అలర్ట్ మరియు కాల్ కోసం నలుగురు సంరక్షకులను చేర్చండి.',
+      honestyNotice: 'ముఖ్యమైనది: ఫోన్ డయలర్ లేదా SMS యాప్ తెరవడం వల్ల కాల్ కనెక్ట్ అయిందని లేదా SMS చేరిందని అర్థం కాదు. సర్వర్ నిర్ధారించిన తర్వాతే "SMS పంపబడింది" అని చూపబడుతుంది.',
+      homeDashboardLink: 'ఎమర్జెన్సీ డ్యాష్‌బోర్డ్',
+      boardAlertBanner: 'ఈ అలర్ట్ కోసం అత్యవసర ప్రక్రియ ప్రారంభమైంది.',
+      viewEmergencyDashboard: 'డ్యాష్‌బోర్డ్ చూడండి',
+      registeredCountLabel: 'నమోదైనవి',
     },
     speech: {
       unavailableTitle: 'వాయిస్ అందుబాటులో లేదు',

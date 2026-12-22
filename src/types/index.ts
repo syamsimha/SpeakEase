@@ -140,3 +140,92 @@ export interface CategoryDefinition {
   borderClass: string;
   isEmergency?: boolean;
 }
+
+export type CaregiverSlotNumber = 1 | 2 | 3 | 4;
+
+export interface EmergencyCaregiver {
+  slot: CaregiverSlotNumber;
+  name: string;
+  phone: string;
+  updatedAt?: number;
+}
+
+export interface EmergencyUserContact {
+  name: string;
+  phone: string;
+}
+
+export interface EmergencyNetworkConfig {
+  id: string;
+  caregivers: EmergencyCaregiver[];
+  userContact: EmergencyUserContact;
+  updatedAt: number;
+}
+
+export type LocationStatus =
+  | 'idle'
+  | 'detecting'
+  | 'detected'
+  | 'denied'
+  | 'unavailable'
+  | 'manual';
+
+export interface EmergencyLocation {
+  status: LocationStatus;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+  manualAddress?: string;
+  mapsUrl?: string;
+  errorMessage?: string;
+  updatedAt?: number;
+}
+
+export type NotificationStatus =
+  | 'idle'
+  | 'sending'
+  | 'sent'
+  | 'failed'
+  | 'not-configured'
+  | 'offline'
+  | 'skipped';
+
+export interface CaregiverNotificationResult {
+  slot: CaregiverSlotNumber;
+  name: string;
+  phone: string;
+  status: NotificationStatus;
+  providerMessageId?: string;
+  error?: string;
+  attemptedAt?: number;
+}
+
+export type CallAttemptStatus = 'not-called' | 'dialer-opened';
+
+export type EmergencyWorkflowStatus =
+  | 'idle'
+  | 'locating'
+  | 'notifying'
+  | 'active'
+  | 'partial'
+  | 'attention-needed';
+
+export interface EmergencyAlertState {
+  status: EmergencyWorkflowStatus;
+  emergencyTypeId: string;
+  emergencyTypeLabel: string;
+  emergencyPhrase: string;
+  triggeredAt: number | null;
+  location: EmergencyLocation;
+  notifications: CaregiverNotificationResult[];
+  callStatuses: Record<CaregiverSlotNumber, CallAttemptStatus>;
+  callQueueIndex: number | null;
+  lastError?: string;
+}
+
+export interface SmsServiceStatus {
+  checked: boolean;
+  configured: boolean;
+  provider: string | null;
+  message?: string;
+}

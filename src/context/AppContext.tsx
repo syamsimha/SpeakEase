@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -9,10 +10,20 @@ import { DEFAULT_BOARD_ITEMS } from '../data/boardItems';
 import { CATEGORIES } from '../data/categories';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useSpeech } from '../hooks/useSpeech';
+import {
+  buildManualMapsUrl,
+  createInitialEmergencyAlertState,
+  deriveOverallWorkflowStatus,
+  detectCurrentLocation,
+  EMPTY_CALL_STATUSES,
+  fetchSmsServiceStatus,
+  sendEmergencyAlerts,
+} from '../services/emergency';
 import { getTranslations } from '../services/i18n';
 import { buildSentenceFromTokens, type SentenceToken } from '../services/sentence';
 import {
   clearAllRecentHistory,
+  createDefaultEmergencyNetwork,
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
   loadInitialData,
@@ -22,6 +33,7 @@ import {
   removePhrase,
   saveCustomCategory,
   saveCustomItem,
+  saveEmergencyNetwork,
   saveFavorite,
   savePhrase,
   saveProfile,
@@ -29,12 +41,19 @@ import {
 } from '../services/storage';
 import type {
   BuiltInCategoryId,
+  CaregiverSlotNumber,
   CategoryId,
   CommunicationItem,
   CustomCategory,
+  EmergencyAlertState,
+  EmergencyCaregiver,
+  EmergencyLocation,
+  EmergencyNetworkConfig,
+  EmergencyUserContact,
   FavoriteEntry,
   RecentCommunicationEntry,
   SavedPhrase,
+  SmsServiceStatus,
   SymbolName,
   UserMode,
   UserPreferences,
@@ -65,6 +84,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isSentenceManuallyEdited, setIsSentenceManuallyEdited] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
+  const [emergencyNetwork, setEmergencyNetwork] = useState<EmergencyNetworkConfig>(
+    () => createDefaultEmergencyNetwork(),
+  );
+  const [emergencyAlert, setEmergencyAlert] = useState<EmergencyAlertState>(
+    () => createInitialEmergencyAlertState(),
+  );
+  const [smsServiceStatus, setSmsServiceStatus] = useState<SmsServiceStatus>({
+    checked: false,
+    configured: false,
+    provider: null,
+  });
+  const emergencyNetworkRef = useRef(emergencyNetwork);
+  const emergencyAlertRef = useRef(emergencyAlert);
+  const activeWorkflowRunRef = useRef(0);
+
+  useEffect(() => {
+    emergencyNetworkRef.current = emergencyNetwork;
+  }, [emergencyNetwork]);
+
+  useEffect(() => {
+    emergencyAlertRef.current = emergencyAlert;
+  }, [emergencyAlert]);
 
   const isOnline = useOnlineStatus();
   const preferences = profile.preferences;
@@ -103,6 +144,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setFavorites(data.favorites);
       setRecentHistory(data.recentHistory);
       setCustomCategories(data.customCategories);
+      setEmergencyNetwork(data.emergencyNetwork);
+      emergencyNetworkRef.current = data.emergencyNetwork;
       setStorageAvailable(data.storageAvailable);
       setIsReady(true);
     });
@@ -578,6 +621,250 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [customItems, defaultItemsForCategoryOrdered, profile.hiddenDefaultItemIds],
   );
 
+  const refreshSmsServiceStatus = useCallback(async () => {
+    const status = await fetchSmsServiceStatus();
+    setSmsServiceStatus(status);
+  }, []);
+
+  const persistEmergencyNetwork = useCallback(
+    async (updater: (prev: EmergencyNetworkConfig) => EmergencyNetworkConfig): Promise<boolean> => {
+      const next = updater(emergencyNetworkRef.current);
+      emergencyNetworkRef.current = next;
+      setEmergencyNetwork(next);
+      const ok = await saveEmergencyNetwork(next);
+      if (!ok) setStorageAvailable(false);
+      return ok;
+    },
+    [],
+  );
+
+  const saveEmergencyCaregiver = useCallback(
+    async (caregiver: EmergencyCaregiver): Promise<boolean> => {
+      return persistEmergencyNetwork((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        caregivers: prev.caregivers.map((existing) =>
+          existing.slot === caregiver.slot
+            ? {
+                slot: caregiver.slot,
+                name: caregiver.name.trim(),
+                phone: caregiver.phone.trim(),
+                updatedAt: Date.now(),
+              }
+            : existing,
+        ),
+      }));
+    },
+    [persistEmergencyNetwork],
+  );
+
+  const clearEmergencyCaregiver = useCallback(
+    async (slot: CaregiverSlotNumber): Promise<boolean> => {
+      return persistEmergencyNetwork((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        caregivers: prev.caregivers.map((existing) =>
+          existing.slot === slot ? { slot, name: '', phone: '' } : existing,
+        ),
+      }));
+    },
+    [persistEmergencyNetwork],
+  );
+
+  const saveEmergencyUserContact = useCallback(
+    async (contact: EmergencyUserContact): Promise<boolean> => {
+      return persistEmergencyNetwork((prev) => ({
+        ...prev,
+        updatedAt: Date.now(),
+        userContact: {
+          name: contact.name.trim(),
+          phone: contact.phone.trim(),
+        },
+      }));
+    },
+    [persistEmergencyNetwork],
+  );
+
+  const detectEmergencyLocation = useCallback(async (): Promise<EmergencyLocation> => {
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      location: { ...prev.location, status: 'detecting', errorMessage: undefined },
+    }));
+    const loc = await detectCurrentLocation();
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      location: loc,
+    }));
+    return loc;
+  }, []);
+
+  const setManualEmergencyLocation = useCallback((address: string) => {
+    const trimmed = address.trim();
+    if (!trimmed) return;
+    const manualLoc: EmergencyLocation = {
+      status: 'manual',
+      manualAddress: trimmed,
+      mapsUrl: buildManualMapsUrl(trimmed),
+      updatedAt: Date.now(),
+    };
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      location: manualLoc,
+    }));
+  }, []);
+
+  const dispatchAlertsForCurrentState = useCallback(
+    async (params: {
+      runId: number;
+      emergencyTypeLabel: string;
+      emergencyPhrase: string;
+      location: EmergencyLocation;
+      triggeredAt: number;
+    }) => {
+      const network = emergencyNetworkRef.current;
+
+      setEmergencyAlert((prev) => ({
+        ...prev,
+        status: 'notifying',
+        notifications: network.caregivers.map((c) => ({
+          slot: c.slot,
+          name: c.name.trim() || `Caregiver ${c.slot}`,
+          phone: c.phone.trim(),
+          status: c.phone.trim() ? 'sending' : 'skipped',
+          error: c.phone.trim() ? undefined : 'No mobile number registered for this slot.',
+          attemptedAt: Date.now(),
+        })),
+      }));
+
+      const response = await sendEmergencyAlerts({
+        emergencyTypeLabel: params.emergencyTypeLabel,
+        emergencyPhrase: params.emergencyPhrase,
+        location: params.location,
+        userContact: network.userContact,
+        caregivers: network.caregivers,
+        triggeredAt: params.triggeredAt,
+      });
+
+      if (activeWorkflowRunRef.current !== params.runId) return;
+
+      const overallStatus = deriveOverallWorkflowStatus(response.results);
+      setSmsServiceStatus((prev) => ({
+        ...prev,
+        checked: true,
+        configured: response.configured || prev.configured,
+      }));
+      setEmergencyAlert((prev) => ({
+        ...prev,
+        status: overallStatus,
+        notifications: response.results,
+        lastError: response.error,
+      }));
+    },
+    [],
+  );
+
+  const triggerEmergencyWorkflow = useCallback(
+    async (item: { id: string; label: string; phrase: string }) => {
+      const runId = activeWorkflowRunRef.current + 1;
+      activeWorkflowRunRef.current = runId;
+      const triggeredAt = Date.now();
+      const network = emergencyNetworkRef.current;
+
+      setEmergencyAlert({
+        status: 'locating',
+        emergencyTypeId: item.id,
+        emergencyTypeLabel: item.label,
+        emergencyPhrase: item.phrase,
+        triggeredAt,
+        location: { status: 'detecting' },
+        notifications: network.caregivers.map((c) => ({
+          slot: c.slot,
+          name: c.name.trim() || `Caregiver ${c.slot}`,
+          phone: c.phone.trim(),
+          status: c.phone.trim() ? 'idle' : 'skipped',
+          error: c.phone.trim() ? undefined : 'No mobile number registered for this slot.',
+        })),
+        callStatuses: { ...EMPTY_CALL_STATUSES },
+        callQueueIndex: null,
+      });
+
+      const location = await detectCurrentLocation();
+      if (activeWorkflowRunRef.current !== runId) return;
+
+      setEmergencyAlert((prev) => ({
+        ...prev,
+        location,
+      }));
+
+      await dispatchAlertsForCurrentState({
+        runId,
+        emergencyTypeLabel: item.label,
+        emergencyPhrase: item.phrase,
+        location,
+        triggeredAt,
+      });
+    },
+    [dispatchAlertsForCurrentState],
+  );
+
+  const retryEmergencyNotifications = useCallback(
+    async (overrideLocation?: EmergencyLocation) => {
+      const current = emergencyAlertRef.current;
+      const runId = activeWorkflowRunRef.current + 1;
+      activeWorkflowRunRef.current = runId;
+
+      const emergencyTypeLabel =
+        current.emergencyTypeLabel || 'Emergency! Help me now';
+      const emergencyPhrase =
+        current.emergencyPhrase ||
+        'This is an emergency. Please help me immediately.';
+      const triggeredAt = current.triggeredAt ?? Date.now();
+      const location = overrideLocation ?? current.location;
+
+      await dispatchAlertsForCurrentState({
+        runId,
+        emergencyTypeLabel,
+        emergencyPhrase,
+        location,
+        triggeredAt,
+      });
+    },
+    [dispatchAlertsForCurrentState],
+  );
+
+  const markCaregiverDialerOpened = useCallback((slot: CaregiverSlotNumber) => {
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      callStatuses: {
+        ...prev.callStatuses,
+        [slot]: 'dialer-opened',
+      },
+    }));
+  }, []);
+
+  const startCallAllQueue = useCallback(() => {
+    const registered = emergencyNetworkRef.current.caregivers.filter(
+      (c) => c.phone.trim().length > 0,
+    );
+    if (registered.length === 0) return;
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      callQueueIndex: 0,
+    }));
+  }, []);
+
+  const setCallAllQueueIndex = useCallback((index: number | null) => {
+    setEmergencyAlert((prev) => ({
+      ...prev,
+      callQueueIndex: index,
+    }));
+  }, []);
+
+  const clearEmergencyAlert = useCallback(() => {
+    activeWorkflowRunRef.current += 1;
+    setEmergencyAlert(createInitialEmergencyAlertState());
+  }, []);
+
   const allBoardItems = useMemo(
     () => [...customItems, ...DEFAULT_BOARD_ITEMS],
     [customItems],
@@ -605,6 +892,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast,
     emergencyOpen,
     setEmergencyOpen,
+    emergencyNetwork,
+    emergencyAlert,
+    smsServiceStatus,
+    saveEmergencyCaregiver,
+    clearEmergencyCaregiver,
+    saveEmergencyUserContact,
+    refreshSmsServiceStatus,
+    triggerEmergencyWorkflow,
+    detectEmergencyLocation,
+    setManualEmergencyLocation,
+    retryEmergencyNotifications,
+    markCaregiverDialerOpened,
+    startCallAllQueue,
+    setCallAllQueueIndex,
+    clearEmergencyAlert,
     showToast,
     dismissToast,
     clearActiveMessage,

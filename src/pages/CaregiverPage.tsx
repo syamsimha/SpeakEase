@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { CaregiverNetworkSection } from '../components/CaregiverNetworkSection';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { getLocalizedItemLabel, useApp } from '../context/useApp';
 import { CATEGORIES } from '../data/categories';
@@ -235,6 +236,9 @@ export function CaregiverPage() {
         </h1>
         <p className="mt-1 text-base text-[var(--se-text-muted)]">{t.caregiver.subtitle}</p>
       </div>
+
+      {/* 4-Member Emergency Caregiver Network */}
+      <CaregiverNetworkSection />
 
       {/* Preferred Language Quick Selector */}
       <section

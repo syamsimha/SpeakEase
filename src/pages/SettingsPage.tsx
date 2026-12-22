@@ -1,4 +1,4 @@
-import { RotateCcw, UserCog, Volume2 } from 'lucide-react';
+import { KeyRound, RotateCcw, UserCog, Volume2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/useApp';
 import type { ButtonSize, FontSize, Language } from '../types';
@@ -257,6 +257,14 @@ export function SettingsPage() {
 
       {/* Secondary Actions */}
       <div className="flex flex-wrap gap-3">
+        <Link
+          to="/admin/integrations"
+          className="se-btn se-btn-primary se-btn-target inline-flex items-center gap-2 rounded-xl bg-[var(--se-accent)] px-5 py-3 font-bold text-[var(--se-accent-text)] hover:bg-[var(--se-accent-hover)]"
+        >
+          <KeyRound className="h-5 w-5" aria-hidden="true" />
+          <span>SpeakEase API &amp; Integration Manager</span>
+        </Link>
+
         <Link
           to="/setup"
           className="se-btn se-btn-target inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-900 hover:bg-slate-50"

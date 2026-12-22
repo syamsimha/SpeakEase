@@ -1,4 +1,11 @@
-import { ArrowLeft, MessageSquarePlus, Plus, Star, Volume2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  MessageSquarePlus,
+  Plus,
+  Star,
+  Volume2,
+} from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { SymbolIcon } from '../components/SymbolIcon';
 import {
@@ -21,6 +28,8 @@ export function BoardPage() {
     isFavorite,
     toggleFavoriteItem,
     speakCommunication,
+    triggerEmergencyWorkflow,
+    emergencyAlert,
     addSentenceToken,
     updatePreferences,
     showToast,
@@ -97,11 +106,36 @@ export function BoardPage() {
         >
           <SymbolIcon name={headerSymbol} className="h-8 w-8" />
         </span>
-        <div>
+        <div className="flex-1">
           <h1 className="text-2xl font-extrabold text-[var(--se-text)]">{categoryTitle}</h1>
           <p className="text-sm text-[var(--se-text-muted)]">{t.board.tapHint}</p>
         </div>
+        {resolvedCategoryId === 'emergency' && (
+          <Link
+            to="/emergency"
+            className="se-btn se-btn-target inline-flex items-center gap-2 rounded-xl bg-[var(--se-danger)] px-4 py-2 text-sm font-bold text-white hover:bg-[var(--se-danger-hover)] shrink-0"
+          >
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            <span>{t.emergency.openDashboardBtn}</span>
+          </Link>
+        )}
       </div>
+
+      {resolvedCategoryId === 'emergency' && emergencyAlert.status !== 'idle' && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-red-400 bg-[var(--se-danger-soft)] px-4 py-3 text-sm font-bold text-red-950"
+        >
+          <span>{t.emergency.boardAlertBanner}</span>
+          <Link
+            to="/emergency"
+            className="se-btn rounded-xl bg-[var(--se-danger)] px-3.5 py-2 text-xs font-extrabold text-white"
+          >
+            {t.emergency.viewEmergencyDashboard}
+          </Link>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div className="se-card rounded-3xl border border-[var(--se-border)] bg-[var(--se-surface)] p-8 text-center text-[var(--se-text-muted)]">
@@ -158,14 +192,21 @@ export function BoardPage() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       speakCommunication(phrase, {
                         label: item.label,
                         labelTe: item.labelTe,
                         phraseTe: item.phraseTe,
                         symbol: item.symbol,
-                      })
-                    }
+                      });
+                      if (item.category === 'emergency') {
+                        void triggerEmergencyWorkflow({
+                          id: item.id,
+                          label,
+                          phrase,
+                        });
+                      }
+                    }}
                     className="se-btn se-btn-primary se-btn-target inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--se-accent)] px-3 py-2.5 text-sm font-bold text-[var(--se-accent-text)] hover:bg-[var(--se-accent-hover)]"
                   >
                     <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
