@@ -84,8 +84,11 @@ describe('SpeakEase Phase 2 communication workflows', () => {
     // Navigate to Caregiver
     await user.click(screen.getAllByRole('link', { name: /Caregiver/i })[0]);
 
-    // Create custom category
-    await user.type(screen.getByLabelText('Category Name (English)'), 'School');
+    // Create custom category (wait for lazy CaregiverPage chunk)
+    await user.type(
+      await screen.findByLabelText('Category Name (English)'),
+      'School',
+    );
     await user.type(screen.getByLabelText('Category Name (Telugu — optional)'), 'పాఠశాల');
     await user.click(screen.getByRole('button', { name: /Add Category/i }));
     expect(await screen.findByText(/School \/ పాఠశాల/)).toBeInTheDocument();

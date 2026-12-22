@@ -12,10 +12,17 @@ import {
   buildManualMapsUrl,
   buildSmsShareUrl,
   buildTelUrl,
+  deriveMultiChannelWorkflowStatus,
+  deriveOverallChannelError,
   isValidPhoneNumber,
   normalizePhoneNumber,
 } from '../services/emergency';
-import { resetDBConnectionForTests } from '../services/storage';
+import {
+  createDefaultEmergencyNetwork,
+  loadInitialData,
+  resetDBConnectionForTests,
+  saveEmergencyNetwork,
+} from '../services/storage';
 
 describe('Emergency utility helpers', () => {
   it('validates and normalizes phone numbers', () => {
@@ -29,9 +36,11 @@ describe('Emergency utility helpers', () => {
   it('generates Google Maps, tel:, and sms: links accurately', () => {
     expect(
       buildGoogleMapsUrl({ latitude: 17.385044, longitude: 78.486671 }),
-    ).toBe('https://www.google.com/maps?q=17.385044,78.486671');
+    ).toBe(
+      'https://www.openstreetmap.org/?mlat=17.385044&mlon=78.486671#map=16/17.385044/78.486671',
+    );
     expect(buildManualMapsUrl('Madhapur, Hyderabad')).toBe(
-      'https://www.google.com/maps/search/?api=1&query=Madhapur%2C%20Hyderabad',
+      'https://www.openstreetmap.org/search?query=Madhapur%2C%20Hyderabad',
     );
     expect(buildTelUrl('+91 98765-43210')).toBe('tel:+919876543210');
     expect(buildSmsShareUrl('+919876543210', 'Help now')).toContain(
@@ -351,8 +360,11 @@ describe('4-Member Emergency Caregiver Network UI workflows', () => {
       (await screen.findAllByText(/17\.385044, 78\.486671/)).length,
     ).toBeGreaterThanOrEqual(1);
     expect(
-      screen.getByRole('link', { name: /Open in Google Maps/i }),
-    ).toHaveAttribute('href', 'https://www.google.com/maps?q=17.385044,78.486671');
+      screen.getByRole('link', { name: /Open in OpenStreetMap/i }),
+    ).toHaveAttribute(
+      'href',
+      'https://www.openstreetmap.org/?mlat=17.385044&mlon=78.486671#map=16/17.385044/78.486671',
+    );
 
     // Honest status — must NOT falsely claim SMS Sent
     await waitFor(() => {
@@ -411,10 +423,86 @@ describe('4-Member Emergency Caregiver Network UI workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Save Manual Location' }));
 
     expect(
-      await screen.findByRole('link', { name: /Open in Google Maps/i }),
+      await screen.findByRole('link', { name: /Open in OpenStreetMap/i }),
     ).toHaveAttribute(
       'href',
-      'https://www.google.com/maps/search/?api=1&query=Apollo%20Hospital%2C%20Jubilee%20Hills',
+      'https://www.openstreetmap.org/search?query=Apollo%20Hospital%2C%20Jubilee%20Hills',
     );
+  });
+
+  it('separates channel errors from overall status for cases A, B, C, and D', () => {
+    const caseAChannels = {
+      telegram: [{ status: 'skipped' }],
+      email: [{ status: 'skipped' }],
+      fcm: [{ status: 'skipped' }],
+      sms: [{ status: 'skipped' }],
+    };
+    const caseAStatus = deriveMultiChannelWorkflowStatus([], caseAChannels);
+    expect(caseAStatus).toBe('attention-needed');
+    expect(deriveOverallChannelError(caseAChannels, caseAStatus)).toBe(
+      'No eligible caregiver destinations or notification consent granted.',
+    );
+
+    const caseBChannels = {
+      telegram: [{ status: 'accepted' }],
+      email: [{ status: 'accepted' }],
+      fcm: [{ status: 'accepted' }],
+      sms: [{ status: 'not-configured', error: 'Missing MSG91 configuration' }],
+    };
+    const caseBStatus = deriveMultiChannelWorkflowStatus([], caseBChannels);
+    expect(caseBStatus).toBe('partial');
+    expect(deriveOverallChannelError(caseBChannels, caseBStatus)).toBeUndefined();
+
+    const caseCChannels = {
+      telegram: [{ status: 'failed', error: 'Bot unreachable' }],
+      email: [{ status: 'failed', error: 'Resend error' }],
+      fcm: [{ status: 'failed', error: 'FCM error' }],
+      sms: [{ status: 'not-configured', error: 'Missing MSG91 configuration' }],
+    };
+    const caseCStatus = deriveMultiChannelWorkflowStatus([], caseCChannels);
+    expect(caseCStatus).toBe('attention-needed');
+    expect(deriveOverallChannelError(caseCChannels, caseCStatus)).toContain(
+      'All emergency notification channels failed',
+    );
+
+    const caseDStatus = deriveMultiChannelWorkflowStatus(
+      [
+        {
+          slot: 1,
+          name: 'Caregiver 1',
+          phone: '+919000000099',
+          status: 'not-configured',
+          error: 'SMS backend is not configured yet.',
+          attemptedAt: Date.now(),
+        },
+      ],
+      caseBChannels,
+    );
+    expect(caseDStatus).toBe('partial');
+  });
+
+  it('persists caregiver email, telegramChatId, fcmToken, and notificationConsent across IndexedDB reloads', async () => {
+    const net = createDefaultEmergencyNetwork();
+    net.caregivers[0] = {
+      slot: 1,
+      name: 'Test Self',
+      phone: '+919000000099',
+      email: 'self@example.com',
+      telegramChatId: '123456789',
+      fcmToken: 'fcm-token-persisted-1234567890',
+      notificationConsent: true,
+    };
+    const saved = await saveEmergencyNetwork(net);
+    expect(saved).toBe(true);
+
+    await resetDBConnectionForTests();
+    const reloaded = await loadInitialData();
+    const cg1 = reloaded.emergencyNetwork.caregivers[0];
+    expect(cg1.name).toBe('Test Self');
+    expect(cg1.phone).toBe('+919000000099');
+    expect(cg1.email).toBe('self@example.com');
+    expect(cg1.telegramChatId).toBe('123456789');
+    expect(cg1.fcmToken).toBe('fcm-token-persisted-1234567890');
+    expect(cg1.notificationConsent).toBe(true);
   });
 });

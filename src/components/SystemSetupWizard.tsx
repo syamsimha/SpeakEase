@@ -33,8 +33,8 @@ const INITIAL_STEPS: WizardStep[] = [
   { id: 2, title: 'Check database', state: 'pending', detail: 'Not checked yet' },
   { id: 3, title: 'Check authentication', state: 'pending', detail: 'Not checked yet' },
   { id: 4, title: 'Validate API credentials', state: 'pending', detail: 'Not checked yet' },
-  { id: 5, title: 'Check Exotel calling configuration', state: 'pending', detail: 'Not checked yet' },
-  { id: 6, title: 'Check MSG91 SMS configuration', state: 'pending', detail: 'Not checked yet' },
+  { id: 5, title: 'Check Telegram Bot configuration', state: 'pending', detail: 'Not checked yet' },
+  { id: 6, title: 'Check Resend email configuration', state: 'pending', detail: 'Not checked yet' },
   { id: 7, title: 'Check caregiver records', state: 'pending', detail: 'Not checked yet' },
   { id: 8, title: 'Test GPS permissions', state: 'pending', detail: 'Not checked yet' },
   { id: 9, title: 'Run test-mode emergency', state: 'pending', detail: 'Not run yet' },
@@ -114,18 +114,18 @@ export function SystemSetupWizard({
       blockers.push('Configure SPEAKEASE_ADMIN_PASSWORD or Firebase Admin auth.');
     }
 
-    // 4-6. Validate API credentials (Exotel, MSG91, Firebase)
+    // 4-6. Validate API credentials (Firebase, Telegram, Resend)
     let report: ValidationAllReport | undefined;
     if (authenticated && health.ok) {
       updateStep(4, 'running', 'Validating all saved API credentials…');
-      updateStep(5, 'running', 'Checking Exotel calling configuration…');
-      updateStep(6, 'running', 'Checking MSG91 DLT SMS configuration…');
+      updateStep(5, 'running', 'Checking Telegram Bot configuration…');
+      updateStep(6, 'running', 'Checking Resend email configuration…');
       const valRes = await validateAllIntegrationsApi();
       if (valRes.ok && valRes.report) {
         report = valRes.report;
         onReportGenerated(report);
-        const exotelRes = report.results.find((r) => r.integration === 'exotel');
-        const msg91Res = report.results.find((r) => r.integration === 'msg91');
+        const telegramRes = report.results.find((r) => r.integration === 'telegram');
+        const resendRes = report.results.find((r) => r.integration === 'resend');
 
         updateStep(
           4,
@@ -137,20 +137,20 @@ export function SystemSetupWizard({
 
         updateStep(
           5,
-          exotelRes?.connected ? 'pass' : exotelRes?.configured ? 'fail' : 'warn',
-          exotelRes?.message ?? 'Exotel check unavailable.',
+          telegramRes?.connected ? 'pass' : telegramRes?.configured ? 'fail' : 'warn',
+          telegramRes?.message ?? 'Telegram check unavailable.',
         );
-        if (!exotelRes?.connected) {
-          blockers.push(`Exotel: ${exotelRes?.message ?? 'Not connected'}`);
+        if (!telegramRes?.connected) {
+          blockers.push(`Telegram: ${telegramRes?.message ?? 'Not connected'}`);
         }
 
         updateStep(
           6,
-          msg91Res?.connected ? 'pass' : msg91Res?.configured ? 'fail' : 'warn',
-          msg91Res?.message ?? 'MSG91 check unavailable.',
+          resendRes?.connected ? 'pass' : resendRes?.configured ? 'fail' : 'warn',
+          resendRes?.message ?? 'Resend check unavailable.',
         );
-        if (!msg91Res?.connected) {
-          blockers.push(`MSG91: ${msg91Res?.message ?? 'Not connected'}`);
+        if (!resendRes?.connected) {
+          blockers.push(`Resend: ${resendRes?.message ?? 'Not connected'}`);
         }
       } else {
         updateStep(4, 'fail', valRes.error ?? 'Validation request failed.');

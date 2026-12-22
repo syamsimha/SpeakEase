@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "server/**/*.ts", "api/**/*.ts", "src/test/serverSecurity.test.ts"]
+  "include": ["vite.config.ts", "server/**/*.ts", "api/**/*.ts", "src/test/serverSecurity.test.ts", "src/test/freeIntegrations.test.ts", "src/test/cloudInfrastructure.test.ts"]
 }

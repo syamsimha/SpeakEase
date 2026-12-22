@@ -1,6 +1,13 @@
 import { getFirebaseSession } from './firebaseClient';
 
-export type IntegrationId = 'firebase' | 'exotel' | 'msg91' | 'googleMaps' | 'system';
+export type IntegrationId =
+  | 'firebase'
+  | 'telegram'
+  | 'resend'
+  | 'exotel'
+  | 'msg91'
+  | 'googleMaps'
+  | 'system';
 
 export interface SecretFieldMetadata {
   key: string;
@@ -53,6 +60,9 @@ export interface BackendHealthStatus {
   adminAuth?: { configured: boolean; modes: string[] };
   encryptedStore?: { available: boolean; reason?: string };
   firebaseConfigured?: boolean;
+  telegramConfigured?: boolean;
+  resendConfigured?: boolean;
+  fcmConfigured?: boolean;
   exotelConfigured?: boolean;
   msg91Configured?: boolean;
   productionModeEnabled?: boolean;
@@ -122,6 +132,30 @@ export interface EscalationRecord {
     phone: string;
     status: string;
     providerMessageId?: string;
+    error?: string;
+  }>;
+  telegramResults?: Array<{
+    slot: number;
+    name: string;
+    chatId: string;
+    status: string;
+    messageId?: number;
+    error?: string;
+  }>;
+  emailResults?: Array<{
+    slot: number;
+    name: string;
+    email: string;
+    status: string;
+    emailId?: string;
+    error?: string;
+  }>;
+  fcmResults?: Array<{
+    slot: number;
+    name: string;
+    status: string;
+    messageId?: string;
+    tokenExpired?: boolean;
     error?: string;
   }>;
   bridgeState: {

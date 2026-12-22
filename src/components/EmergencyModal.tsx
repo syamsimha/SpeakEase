@@ -165,6 +165,35 @@ export function EmergencyModal() {
             </p>
           )}
 
+          {emergencyAlert.channelResults && (
+            <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-white p-2">
+                <span className="font-bold">Telegram: </span>
+                <span>
+                  {emergencyAlert.channelResults.telegram.map((r) => `S${r.slot}:${r.status}`).join(', ') || 'none'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-2">
+                <span className="font-bold">Email: </span>
+                <span>
+                  {emergencyAlert.channelResults.email.map((r) => `S${r.slot}:${r.status}`).join(', ') || 'none'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-2">
+                <span className="font-bold">Push: </span>
+                <span>
+                  {emergencyAlert.channelResults.fcm.map((r) => `S${r.slot}:${r.status}`).join(', ') || 'none'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-2">
+                <span className="font-bold">SMS: </span>
+                <span>
+                  {emergencyAlert.channelResults.sms.map((r) => `S${r.slot}:${r.status}`).join(', ') || 'unavailable'}
+                </span>
+              </div>
+            </div>
+          )}
+
           {registeredCaregivers.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1">
               {registeredCaregivers.map((cg) => (

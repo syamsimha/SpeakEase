@@ -3,7 +3,7 @@
  * - Vercel Serverless Function (`api/emergency-alert.ts`)
  * - Vite dev server middleware (`vite.config.ts`)
  *
- * Zero frontend secrets: reads TWILIO_* variables strictly from server env.
+ * Supports MSG91 (primary) and legacy Twilio fallback strictly from server env.
  */
 
 export interface IncomingCaregiver {
@@ -51,10 +51,36 @@ export interface ServerResponsePayload {
 }
 
 export interface SmsProviderEnv {
+  MSG91_AUTH_KEY?: string;
+  MSG91_SENDER_ID?: string;
+  MSG91_TEMPLATE_ID?: string;
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_FROM_NUMBER?: string;
   EMERGENCY_SMS_DEFAULT_COUNTRY_CODE?: string;
+}
+
+function getLocalMsg91Config(env: SmsProviderEnv): {
+  configured: boolean;
+  authKey: string;
+  senderId: string;
+  templateId: string;
+  missing: string[];
+} {
+  const authKey = (env.MSG91_AUTH_KEY ?? '').trim();
+  const senderId = (env.MSG91_SENDER_ID ?? '').trim();
+  const templateId = (env.MSG91_TEMPLATE_ID ?? '').trim();
+  const missing: string[] = [];
+  if (!authKey) missing.push('MSG91_AUTH_KEY');
+  if (!senderId) missing.push('MSG91_SENDER_ID');
+  if (!templateId) missing.push('MSG91_TEMPLATE_ID');
+  return {
+    configured: missing.length === 0,
+    authKey,
+    senderId,
+    templateId,
+    missing,
+  };
 }
 
 function getTwilioConfig(env: SmsProviderEnv): {
@@ -177,6 +203,17 @@ export function formatEmergencySmsBody(payload: IncomingAlertPayload): string {
 }
 
 export function handleEmergencyStatus(env: SmsProviderEnv): ServerResponsePayload {
+  const msg91Cfg = getLocalMsg91Config(env);
+  if (msg91Cfg.configured) {
+    return {
+      statusCode: 200,
+      body: {
+        configured: true,
+        provider: 'msg91',
+        message: 'MSG91 SMS service is configured and ready.',
+      },
+    };
+  }
   const cfg = getTwilioConfig(env);
   if (!cfg.configured) {
     return {
@@ -185,7 +222,7 @@ export function handleEmergencyStatus(env: SmsProviderEnv): ServerResponsePayloa
         configured: false,
         provider: null,
         message:
-          'SMS service is not configured on the server. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in server environment variables.',
+          'SMS service is not configured on the server. Set MSG91_AUTH_KEY, MSG91_SENDER_ID, and MSG91_TEMPLATE_ID in server environment variables.',
       },
     };
   }
@@ -231,8 +268,144 @@ export async function handleEmergencyAlertPost(
     };
   }
 
+  const msg91Cfg = getLocalMsg91Config(env);
   const cfg = getTwilioConfig(env);
   const now = Date.now();
+
+  if (msg91Cfg.configured) {
+    const mapsUrl = buildMapsUrlFromLocation(payload.location);
+    const locationText =
+      typeof payload.location?.latitude === 'number' &&
+      typeof payload.location?.longitude === 'number'
+        ? `${payload.location.latitude.toFixed(6)}, ${payload.location.longitude.toFixed(6)}`
+        : sanitizeText(payload.location?.manualAddress, 120) || 'Unavailable';
+    const emergencyId = `SE-${now}`;
+    const emergencyType = sanitizeText(payload.emergencyType, 60) || 'Emergency Alert';
+    const userName = sanitizeText(payload.userContact?.name, 50) || 'SpeakEase User';
+
+    const results: ServerNotificationResult[] = await Promise.all(
+      rawCaregivers.map(async (cg, idx): Promise<ServerNotificationResult> => {
+        const slot =
+          typeof cg.slot === 'number' && cg.slot >= 1 && cg.slot <= 4 ? cg.slot : idx + 1;
+        const name = sanitizeText(cg.name, 80) || `Caregiver ${slot}`;
+        const rawPhone = sanitizeText(cg.phone, 30);
+        if (!rawPhone) {
+          return {
+            slot,
+            name,
+            phone: '',
+            status: 'skipped',
+            error: 'No mobile number registered for this slot.',
+            attemptedAt: Date.now(),
+          };
+        }
+        const digits = rawPhone.replace(/\D/g, '');
+        const mobile = digits.length === 10 ? `91${digits}` : digits;
+        if (mobile.length < 10 || mobile.length > 15) {
+          return {
+            slot,
+            name,
+            phone: rawPhone,
+            status: 'failed',
+            error: 'Invalid mobile number format for MSG91.',
+            attemptedAt: Date.now(),
+          };
+        }
+        try {
+          const response = await fetchImpl('https://control.msg91.com/api/v5/flow/', {
+            method: 'POST',
+            headers: {
+              authkey: msg91Cfg.authKey,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              template_id: msg91Cfg.templateId,
+              sender: msg91Cfg.senderId,
+              short_url: '0',
+              recipients: [
+                {
+                  mobiles: mobile,
+                  emergency_id: emergencyId,
+                  emergency_type: emergencyType,
+                  user_name: userName,
+                  location: locationText,
+                  maps_link: mapsUrl.slice(0, 180),
+                },
+              ],
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          const text = await response.text();
+          let parsed: Record<string, unknown> = {};
+          try {
+            parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+          } catch {
+            parsed = {};
+          }
+          if (!response.ok || parsed.type === 'error') {
+            return {
+              slot,
+              name,
+              phone: rawPhone,
+              status: 'failed',
+              error:
+                (typeof parsed.message === 'string' && parsed.message) ||
+                `MSG91 rejected the SMS request (HTTP ${response.status}).`,
+              attemptedAt: Date.now(),
+            };
+          }
+          const requestId =
+            typeof parsed.message === 'string' && parsed.message.trim()
+              ? parsed.message.trim()
+              : typeof parsed.request_id === 'string'
+                ? parsed.request_id
+                : '';
+          if (!requestId) {
+            return {
+              slot,
+              name,
+              phone: rawPhone,
+              status: 'failed',
+              error: 'MSG91 returned an unexpected response without a request ID.',
+              attemptedAt: Date.now(),
+            };
+          }
+          return {
+            slot,
+            name,
+            phone: rawPhone,
+            status: 'sent',
+            providerMessageId: requestId,
+            attemptedAt: Date.now(),
+          };
+        } catch (err) {
+          return {
+            slot,
+            name,
+            phone: rawPhone,
+            status: 'failed',
+            error: err instanceof Error ? `MSG91 request failed: ${err.message}` : 'MSG91 request failed.',
+            attemptedAt: Date.now(),
+          };
+        }
+      }),
+    );
+
+    const anySent = results.some((r) => r.status === 'sent');
+    return {
+      statusCode: anySent ? 200 : 502,
+      body: {
+        ok: anySent,
+        configured: true,
+        provider: 'msg91',
+        results,
+        error: anySent
+          ? undefined
+          : 'MSG91 SMS delivery failed for all caregiver numbers.',
+      },
+    };
+  }
 
   if (!cfg.configured) {
     const results: ServerNotificationResult[] = rawCaregivers.map((cg, idx) => {
@@ -247,7 +420,7 @@ export async function handleEmergencyAlertPost(
         phone,
         status: phone ? 'not-configured' : 'skipped',
         error: phone
-          ? 'SMS provider is not configured on the server (missing TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, or TWILIO_FROM_NUMBER).'
+          ? `SMS provider is not configured on the server (missing ${msg91Cfg.missing.join(', ')}).`
           : 'No mobile number registered for this slot.',
         attemptedAt: now,
       };
@@ -260,7 +433,7 @@ export async function handleEmergencyAlertPost(
         configured: false,
         code: 'SMS_NOT_CONFIGURED',
         error:
-          'SMS backend is not configured yet. Configure Twilio environment variables on the server to send real SMS alerts.',
+          'SMS backend is not configured yet. Configure MSG91 (MSG91_AUTH_KEY, MSG91_SENDER_ID, MSG91_TEMPLATE_ID) on the server to send real SMS alerts.',
         results,
       },
     };

@@ -18,6 +18,9 @@ export type AuditAction =
   | 'emergency.accept'
   | 'emergency.bridge'
   | 'emergency.sms'
+  | 'emergency.telegram'
+  | 'emergency.email'
+  | 'emergency.fcm'
   | 'webhook.rejected';
 
 export interface AuditLogEntry {

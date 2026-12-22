@@ -1,7 +1,9 @@
 import { getExotelConfig } from './exotelService.ts';
 import { testFirestoreRead } from './firebaseAdminRest.ts';
 import { getMsg91Config } from './msg91Service.ts';
+import { validateResendConnection } from './resendService.ts';
 import { resolveAllSecrets, type IntegrationId } from './secretStore.ts';
+import { validateTelegramConnection } from './telegramService.ts';
 
 export interface IntegrationValidationResult {
   integration: IntegrationId;
@@ -313,6 +315,44 @@ export async function validateGoogleMaps(
   }
 }
 
+export async function validateTelegram(
+  env: Record<string, string | undefined>,
+): Promise<IntegrationValidationResult> {
+  const res = await validateTelegramConnection(env);
+  return {
+    integration: 'telegram',
+    name: 'Telegram Bot API',
+    configured: res.configured,
+    connected: res.connected,
+    status: !res.configured ? 'not-configured' : res.connected ? 'connected' : 'failed',
+    message: res.connected
+      ? `Connected to Telegram bot${res.botUsername ? ` @${res.botUsername}` : ''}.`
+      : res.error || 'Telegram Bot verification failed.',
+    missingFields: res.missing ?? [],
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+export async function validateResend(
+  env: Record<string, string | undefined>,
+): Promise<IntegrationValidationResult> {
+  const res = await validateResendConnection(env);
+  return {
+    integration: 'resend',
+    name: 'Resend Email API',
+    configured: res.configured,
+    connected: res.connected,
+    status: !res.configured ? 'not-configured' : res.connected ? 'connected' : 'failed',
+    message: res.connected
+      ? res.usingSandboxSender
+        ? 'Connected to Resend (sandbox sender @resend.dev — only delivers to your verified Resend account email).'
+        : 'Connected to Resend Email API.'
+      : res.error || 'Resend verification failed.',
+    missingFields: res.missing ?? [],
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 export async function validateIntegrationById(
   id: IntegrationId,
   env: Record<string, string | undefined>,
@@ -321,6 +361,10 @@ export async function validateIntegrationById(
   switch (id) {
     case 'firebase':
       return validateFirebase(env, fetchImpl);
+    case 'telegram':
+      return validateTelegram(env);
+    case 'resend':
+      return validateResend(env);
     case 'exotel':
       return validateExotel(env, fetchImpl);
     case 'msg91':
@@ -342,12 +386,11 @@ export async function validateAllIntegrations(
 }> {
   const results = await Promise.all([
     validateFirebase(env, fetchImpl),
-    validateExotel(env, fetchImpl),
-    validateMsg91(env, fetchImpl),
-    validateGoogleMaps(env, fetchImpl),
+    validateTelegram(env),
+    validateResend(env),
   ]);
 
-  const criticalIds: IntegrationId[] = ['firebase', 'exotel', 'msg91'];
+  const criticalIds: IntegrationId[] = ['firebase', 'telegram', 'resend'];
   const criticalResults = results.filter((r) => criticalIds.includes(r.integration));
   const allCriticalPassed = criticalResults.every((r) => r.connected);
   const missingCriticalFields = Array.from(

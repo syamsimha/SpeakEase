@@ -2,7 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export type IntegrationId = 'firebase' | 'exotel' | 'msg91' | 'googleMaps' | 'system';
+export type IntegrationId =
+  | 'firebase'
+  | 'telegram'
+  | 'resend'
+  | 'exotel'
+  | 'msg91'
+  | 'googleMaps'
+  | 'system';
 
 export interface SecretFieldDefinition {
   key: string;
@@ -52,6 +59,15 @@ export const SECRET_FIELD_DEFINITIONS: SecretFieldDefinition[] = [
     required: false,
     sensitive: false,
     placeholder: '1:123456:web:abcdef',
+  },
+  {
+    key: 'FIREBASE_VAPID_KEY',
+    integration: 'firebase',
+    label: 'Firebase Web Push VAPID Key',
+    description: 'Public Web Push certificate key from Firebase Cloud Messaging settings.',
+    required: false,
+    sensitive: false,
+    placeholder: 'B...',
   },
   {
     key: 'FIREBASE_SERVICE_ACCOUNT_JSON',
@@ -163,15 +179,63 @@ export const SECRET_FIELD_DEFINITIONS: SecretFieldDefinition[] = [
     sensitive: true,
   },
 
-  // System / Public Base URL
+  // Telegram Bot API (Free Caregiver Alerts)
+  {
+    key: 'TELEGRAM_BOT_TOKEN',
+    integration: 'telegram',
+    label: 'Telegram Bot Token',
+    description: 'Bot token from @BotFather on Telegram (server-only).',
+    required: true,
+    sensitive: true,
+    placeholder: '123456789:AA...',
+  },
+
+  // Resend (Free Tier Email Alerts)
+  {
+    key: 'RESEND_API_KEY',
+    integration: 'resend',
+    label: 'Resend API Key',
+    description: 'Server-only API key from Resend dashboard (re_...).',
+    required: true,
+    sensitive: true,
+    placeholder: 're_...',
+  },
+  {
+    key: 'RESEND_FROM_EMAIL',
+    integration: 'resend',
+    label: 'Resend Verified Sender Email',
+    description: 'Verified sender address (e.g. alerts@yourdomain.com or onboarding@resend.dev for sandbox testing).',
+    required: true,
+    sensitive: false,
+    placeholder: 'alerts@yourdomain.com',
+  },
+
+  // System / Public Base URL & Distributed Rate Limiting
   {
     key: 'PUBLIC_APP_BASE_URL',
     integration: 'system',
     label: 'Public Backend Base URL',
-    description: 'HTTPS URL reachable by Exotel webhooks (e.g. https://your-app.vercel.app).',
+    description: 'HTTPS URL reachable by webhooks (e.g. https://your-app.vercel.app).',
     required: false,
     sensitive: false,
     placeholder: 'https://your-speakease-app.vercel.app',
+  },
+  {
+    key: 'UPSTASH_REDIS_REST_URL',
+    integration: 'system',
+    label: 'Upstash Redis REST URL',
+    description: 'Upstash Redis REST endpoint for distributed serverless rate limiting.',
+    required: false,
+    sensitive: false,
+    placeholder: 'https://your-db.upstash.io',
+  },
+  {
+    key: 'UPSTASH_REDIS_REST_TOKEN',
+    integration: 'system',
+    label: 'Upstash Redis REST Token',
+    description: 'Server-only Upstash Redis REST token.',
+    required: false,
+    sensitive: true,
   },
 ];
 
@@ -468,6 +532,7 @@ export function getPublicFirebaseWebConfig(
   apiKey: string;
   authDomain: string;
   appId: string;
+  vapidKey: string;
 } {
   const secrets = resolveAllSecrets(env);
   const projectId = secrets.FIREBASE_PROJECT_ID ?? '';
@@ -480,6 +545,7 @@ export function getPublicFirebaseWebConfig(
       secrets.FIREBASE_AUTH_DOMAIN ||
       (projectId ? `${projectId}.firebaseapp.com` : ''),
     appId: secrets.FIREBASE_APP_ID ?? '',
+    vapidKey: secrets.FIREBASE_VAPID_KEY ?? '',
   };
 }
 

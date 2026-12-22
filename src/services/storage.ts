@@ -95,6 +95,22 @@ function normalizeStoredEmergencyNetwork(
       slot,
       name: typeof match?.name === 'string' ? match.name.trim() : '',
       phone: typeof match?.phone === 'string' ? match.phone.trim() : '',
+      email:
+        typeof match?.email === 'string' && match.email.trim()
+          ? match.email.trim()
+          : undefined,
+      telegramChatId:
+        typeof match?.telegramChatId === 'string' && match.telegramChatId.trim()
+          ? match.telegramChatId.trim()
+          : undefined,
+      fcmToken:
+        typeof match?.fcmToken === 'string' && match.fcmToken.trim()
+          ? match.fcmToken.trim()
+          : undefined,
+      notificationConsent:
+        typeof match?.notificationConsent === 'boolean'
+          ? match.notificationConsent
+          : undefined,
       updatedAt:
         typeof match?.updatedAt === 'number' ? match.updatedAt : undefined,
     };

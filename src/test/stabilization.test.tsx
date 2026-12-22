@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { openDB } from 'idb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,7 +70,11 @@ describe('SpeakEase stabilization & data safety', () => {
 
     await user.click(screen.getAllByRole('link', { name: /Caregiver/i })[0]);
     expect(
-      await screen.findByRole('heading', { name: 'Manage Default Board Items' }),
+      await screen.findByRole(
+        'heading',
+        { name: 'Manage Default Board Items' },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
 
     // Move Bread up above Rice in Food category
@@ -133,7 +137,9 @@ describe('SpeakEase stabilization & data safety', () => {
     await user.click(
       screen.getByRole('button', { name: 'Move Items & Delete Category' }),
     );
-    expect(screen.queryByRole('button', { name: 'Remove: Therapy' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Remove: Therapy' })).not.toBeInTheDocument();
+    });
 
     // Verify Stretch survived and is now in Daily Activities
     await user.click(screen.getAllByRole('link', { name: /Home/i })[0]);

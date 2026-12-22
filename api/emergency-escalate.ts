@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   createAndStartEmergencyEscalation,
-  getEmergencyRecord,
-  listEmergencyRecords,
+  getEmergencyRecordAsync,
+  listEmergencyRecordsAsync,
   triggerTwoWayBridge,
   type EscalationCaregiverRecord,
   type EmergencyRequestRecord,
 } from '../server/escalationEngine.js';
+import { checkDistributedRateLimit } from '../server/rateLimiter.js';
 
 function sendJson(res: ServerResponse, statusCode: number, body: Record<string, unknown>) {
   res.statusCode = statusCode;
@@ -55,7 +56,7 @@ export async function handleEmergencyEscalateRequest(
   if (method === 'GET') {
     const id = parsedUrl.searchParams.get('id');
     if (id) {
-      const record = getEmergencyRecord(id);
+      const record = await getEmergencyRecordAsync(id, env);
       if (!record) {
         sendJson(res, 404, { ok: false, error: `Emergency ${id} not found.` });
         return;
@@ -63,11 +64,34 @@ export async function handleEmergencyEscalateRequest(
       sendJson(res, 200, { ok: true, record });
       return;
     }
-    sendJson(res, 200, { ok: true, records: listEmergencyRecords(20) });
+    const records = await listEmergencyRecordsAsync(20, env);
+    sendJson(res, 200, { ok: true, records });
     return;
   }
 
   if (method === 'POST') {
+    const clientIp =
+      (req.headers['x-forwarded-for'] ?? '').toString().split(',')[0]?.trim() ||
+      req.socket?.remoteAddress ||
+      'local';
+    const rl = await checkDistributedRateLimit({
+      key: `escalate:${clientIp}`,
+      maxRequests: 10,
+      windowMs: 60_000,
+      env,
+      failClosedOnProductionError: true,
+    });
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSeconds));
+      sendJson(res, rl.unavailable ? 503 : 429, {
+        ok: false,
+        error:
+          rl.error ||
+          `Too many emergency requests. Please wait ${rl.retryAfterSeconds}s.`,
+      });
+      return;
+    }
+
     let body: Record<string, unknown>;
     try {
       body = await readJsonBody(req);
@@ -111,6 +135,16 @@ export async function handleEmergencyEscalateRequest(
       testMode: Boolean(body.testMode),
       env,
     });
+
+    if (result.unavailable) {
+      sendJson(res, 503, {
+        ok: false,
+        error:
+          result.error ??
+          'Emergency deduplication service is temporarily unavailable.',
+      });
+      return;
+    }
 
     sendJson(res, 200, {
       ok: true,

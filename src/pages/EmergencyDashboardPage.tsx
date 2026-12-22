@@ -23,6 +23,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { CaregiverNetworkSection } from '../components/CaregiverNetworkSection';
+import { EmergencyMap } from '../components/EmergencyMap';
 import { SymbolIcon } from '../components/SymbolIcon';
 import {
   getLocalizedItemLabel,
@@ -94,6 +95,7 @@ export function EmergencyDashboardPage() {
     startCallAllQueue,
     setCallAllQueueIndex,
     clearEmergencyAlert,
+    applyEscalationResult,
     showToast,
   } = useApp();
 
@@ -158,6 +160,7 @@ export function EmergencyDashboardPage() {
       });
       if (res.ok && res.record) {
         setEscalation(res.record);
+        applyEscalationResult(res.record);
         showToast(
           res.record.testMode
             ? `Escalation ${res.record.emergencyId} started in SAFE TEST MODE.`
@@ -465,10 +468,10 @@ export function EmergencyDashboardPage() {
               className="flex items-center gap-2 text-lg font-extrabold text-[var(--se-text)]"
             >
               <PhoneCall className="h-5 w-5 text-[var(--se-danger)]" aria-hidden="true" />
-              <span>Automated Sequential Escalation (Exotel + MSG91)</span>
+              <span>Automated Caregiver Alerts (Telegram + Resend Email + FCM Push)</span>
             </h2>
             <p className="text-xs text-[var(--se-text-muted)]">
-              20-second timeout per caregiver (Caregiver 1 → 2 → 3 → 4). Only DTMF &ldquo;1&rdquo; counts as acceptance; answered calls without pressing 1 do not stop escalation.
+              Dispatches instant alerts to consenting caregivers via free-tier channels. Native Call and SMS buttons below remain user-confirmed.
             </p>
           </div>
 
@@ -582,7 +585,67 @@ export function EmergencyDashboardPage() {
               </div>
             )}
 
-            {/* Call Attempt History */}
+            {/* Channel Delivery Statuses (Telegram, Email, Push Notification, SMS) */}
+            {((escalation.telegramResults && escalation.telegramResults.length > 0) ||
+              (escalation.emailResults && escalation.emailResults.length > 0) ||
+              (escalation.fcmResults && escalation.fcmResults.length > 0) ||
+              (escalation.smsResults && escalation.smsResults.length > 0)) && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {escalation.telegramResults && escalation.telegramResults.length > 0 && (
+                  <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+                    <p className="font-bold text-[var(--se-text)]">Telegram</p>
+                    <ul className="mt-1 space-y-1">
+                      {escalation.telegramResults.map((r) => (
+                        <li key={r.slot}>
+                          Slot {r.slot}: <strong>{r.status}</strong>
+                          {r.error ? ` (${r.error})` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {escalation.emailResults && escalation.emailResults.length > 0 && (
+                  <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+                    <p className="font-bold text-[var(--se-text)]">Email</p>
+                    <ul className="mt-1 space-y-1">
+                      {escalation.emailResults.map((r) => (
+                        <li key={r.slot}>
+                          Slot {r.slot}: <strong>{r.status}</strong>
+                          {r.error ? ` (${r.error})` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {escalation.fcmResults && escalation.fcmResults.length > 0 && (
+                  <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+                    <p className="font-bold text-[var(--se-text)]">Push Notification</p>
+                    <ul className="mt-1 space-y-1">
+                      {escalation.fcmResults.map((r) => (
+                        <li key={r.slot}>
+                          Slot {r.slot}: <strong>{r.status}</strong>
+                          {r.error ? ` (${r.error})` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {escalation.smsResults && escalation.smsResults.length > 0 && (
+                  <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+                    <p className="font-bold text-[var(--se-text)]">SMS</p>
+                    <ul className="mt-1 space-y-1">
+                      {escalation.smsResults.map((r) => (
+                        <li key={r.slot}>
+                          Slot {r.slot}: <strong>{r.status}</strong>
+                          {r.error ? ` (${r.error})` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
             {escalation.callAttempts.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-xs font-bold uppercase text-[var(--se-text-muted)]">
@@ -733,6 +796,8 @@ export function EmergencyDashboardPage() {
             </div>
           )}
 
+        <EmergencyMap location={emergencyAlert.location} isOnline={isOnline} />
+
         {/* Manual Location Display */}
         {emergencyAlert.location.status === 'manual' &&
           emergencyAlert.location.manualAddress && (
@@ -878,6 +943,43 @@ export function EmergencyDashboardPage() {
           >
             {emergencyAlert.lastError}
           </p>
+        )}
+
+        {emergencyAlert.channelResults && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+              <p className="font-bold text-[var(--se-text)]">Telegram</p>
+              <p className="mt-1 text-[var(--se-text-muted)]">
+                {emergencyAlert.channelResults.telegram.length > 0
+                  ? emergencyAlert.channelResults.telegram.map((r) => `Slot ${r.slot}: ${r.status}`).join(' · ')
+                  : 'No recipients'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+              <p className="font-bold text-[var(--se-text)]">Email</p>
+              <p className="mt-1 text-[var(--se-text-muted)]">
+                {emergencyAlert.channelResults.email.length > 0
+                  ? emergencyAlert.channelResults.email.map((r) => `Slot ${r.slot}: ${r.status}`).join(' · ')
+                  : 'No recipients'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+              <p className="font-bold text-[var(--se-text)]">Push Notification</p>
+              <p className="mt-1 text-[var(--se-text-muted)]">
+                {emergencyAlert.channelResults.fcm.length > 0
+                  ? emergencyAlert.channelResults.fcm.map((r) => `Slot ${r.slot}: ${r.status}`).join(' · ')
+                  : 'No recipients'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3 text-xs">
+              <p className="font-bold text-[var(--se-text)]">SMS</p>
+              <p className="mt-1 text-[var(--se-text-muted)]">
+                {emergencyAlert.channelResults.sms.length > 0
+                  ? emergencyAlert.channelResults.sms.map((r) => `Slot ${r.slot}: ${r.status}`).join(' · ')
+                  : 'Unavailable'}
+              </p>
+            </div>
+          </div>
         )}
 
         <div className="rounded-2xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-3.5">

@@ -13,12 +13,17 @@ import { useSpeech } from '../hooks/useSpeech';
 import {
   buildManualMapsUrl,
   createInitialEmergencyAlertState,
-  deriveOverallWorkflowStatus,
+  deriveMultiChannelWorkflowStatus,
+  deriveOverallChannelError,
   detectCurrentLocation,
   EMPTY_CALL_STATUSES,
   fetchSmsServiceStatus,
   sendEmergencyAlerts,
 } from '../services/emergency';
+import {
+  startEmergencyEscalationApi,
+  type EscalationRecord,
+} from '../services/integrationApi';
 import { getTranslations } from '../services/i18n';
 import { buildSentenceFromTokens, type SentenceToken } from '../services/sentence';
 import {
@@ -41,6 +46,7 @@ import {
 } from '../services/storage';
 import type {
   BuiltInCategoryId,
+  CaregiverNotificationResult,
   CaregiverSlotNumber,
   CategoryId,
   CommunicationItem,
@@ -736,6 +742,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })),
       }));
 
+      // Use multi-channel escalation (/api/emergency-escalate) as single source of truth
+      // when online to avoid duplicate SMS dispatches; fall back to /api/emergency-alert
+      // only if /api/emergency-escalate is unavailable.
+      const escalationRes =
+        typeof navigator === 'undefined' || navigator.onLine
+          ? await startEmergencyEscalationApi({
+              emergencyType: params.emergencyTypeLabel,
+              emergencyPhrase: params.emergencyPhrase,
+              userContact: network.userContact,
+              location: params.location,
+              caregivers: network.caregivers,
+            }).catch(() => null)
+          : null;
+
+      if (activeWorkflowRunRef.current !== params.runId) return;
+
+      if (escalationRes?.ok && escalationRes.record) {
+        const rec = escalationRes.record;
+        const channelResults = {
+          telegram: (rec.telegramResults ?? []).map((r) => ({
+            slot: r.slot,
+            status: r.status,
+            error: r.error,
+          })),
+          email: (rec.emailResults ?? []).map((r) => ({
+            slot: r.slot,
+            status: r.status,
+            error: r.error,
+          })),
+          fcm: (rec.fcmResults ?? []).map((r) => ({
+            slot: r.slot,
+            status: r.status,
+            error: r.error,
+          })),
+          sms: (rec.smsResults ?? []).map((r) => ({
+            slot: r.slot,
+            status: r.status,
+            error: r.error,
+          })),
+        };
+        const mappedSmsNotifications = (rec.smsResults ?? []).map((r) => ({
+          slot: r.slot as 1 | 2 | 3 | 4,
+          name: r.name || `Caregiver ${r.slot}`,
+          phone: r.phone ?? '',
+          status: (r.status === 'sent' || r.status === 'failed' || r.status === 'not-configured'
+            ? r.status
+            : 'skipped') as CaregiverNotificationResult['status'],
+          providerMessageId: r.providerMessageId,
+          error: r.error,
+          attemptedAt: Date.now(),
+        }));
+        const overallStatus = deriveMultiChannelWorkflowStatus(
+          mappedSmsNotifications,
+          channelResults,
+        );
+        const overallError = deriveOverallChannelError(channelResults, overallStatus);
+
+        setSmsServiceStatus((prev) => ({
+          ...prev,
+          checked: true,
+          configured: rec.smsProvider === 'msg91' || prev.configured,
+        }));
+        setEmergencyAlert((prev) => ({
+          ...prev,
+          status: overallStatus,
+          notifications: mappedSmsNotifications,
+          lastError: overallError,
+          channelResults,
+        }));
+        return;
+      }
+
       const response = await sendEmergencyAlerts({
         emergencyTypeLabel: params.emergencyTypeLabel,
         emergencyPhrase: params.emergencyPhrase,
@@ -747,18 +825,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (activeWorkflowRunRef.current !== params.runId) return;
 
-      const overallStatus = deriveOverallWorkflowStatus(response.results);
+      const fallbackStatus = deriveMultiChannelWorkflowStatus(response.results);
       setSmsServiceStatus((prev) => ({
         ...prev,
         checked: true,
         configured: response.configured || prev.configured,
       }));
-      setEmergencyAlert((prev) => ({
-        ...prev,
-        status: overallStatus,
-        notifications: response.results,
-        lastError: response.error,
-      }));
+      setEmergencyAlert((prev) => {
+        const hasExistingSuccess =
+          prev.status === 'active' || prev.status === 'partial';
+        return {
+          ...prev,
+          status: hasExistingSuccess ? prev.status : fallbackStatus,
+          notifications: response.results,
+          lastError: hasExistingSuccess ? prev.lastError : response.error,
+        };
+      });
     },
     [],
   );
@@ -865,6 +947,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setEmergencyAlert(createInitialEmergencyAlertState());
   }, []);
 
+  const applyEscalationResult = useCallback((record: EscalationRecord) => {
+    const channelResults = {
+      telegram: (record.telegramResults ?? []).map((r) => ({
+        slot: r.slot,
+        status: r.status,
+        error: r.error,
+      })),
+      email: (record.emailResults ?? []).map((r) => ({
+        slot: r.slot,
+        status: r.status,
+        error: r.error,
+      })),
+      fcm: (record.fcmResults ?? []).map((r) => ({
+        slot: r.slot,
+        status: r.status,
+        error: r.error,
+      })),
+      sms: (record.smsResults ?? []).map((r) => ({
+        slot: r.slot,
+        status: r.status,
+        error: r.error,
+      })),
+    };
+
+    setEmergencyAlert((prev) => {
+      const nextStatus = deriveMultiChannelWorkflowStatus(
+        prev.notifications,
+        channelResults,
+      );
+      const nextError = deriveOverallChannelError(channelResults, nextStatus);
+      return {
+        ...prev,
+        status: nextStatus,
+        emergencyTypeLabel: prev.emergencyTypeLabel || record.emergencyType,
+        emergencyPhrase: prev.emergencyPhrase || record.emergencyPhrase,
+        triggeredAt: prev.triggeredAt ?? Date.now(),
+        channelResults,
+        lastError: nextError,
+      };
+    });
+  }, []);
+
   const allBoardItems = useMemo(
     () => [...customItems, ...DEFAULT_BOARD_ITEMS],
     [customItems],
@@ -907,6 +1031,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startCallAllQueue,
     setCallAllQueueIndex,
     clearEmergencyAlert,
+    applyEscalationResult,
     showToast,
     dismissToast,
     clearActiveMessage,

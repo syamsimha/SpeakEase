@@ -16,6 +16,10 @@ interface CachedToken {
 
 let tokenCache: CachedToken | null = null;
 
+export function resetFirebaseAccessTokenCacheForTests(): void {
+  tokenCache = null;
+}
+
 function parseServiceAccount(
   raw: string | undefined,
 ): { ok: true; data: ServiceAccountJson } | { ok: false; error: string } {
@@ -157,6 +161,338 @@ function toFirestoreValue(value: unknown): Record<string, unknown> {
     return { mapValue: { fields } };
   }
   return { stringValue: String(value) };
+}
+
+function fromFirestoreValue(val: Record<string, unknown> | undefined): unknown {
+  if (!val) return undefined;
+  if ('nullValue' in val) return null;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('timestampValue' in val) return String(val.timestampValue);
+  if ('arrayValue' in val) {
+    const arr = val.arrayValue as { values?: Array<Record<string, unknown>> } | undefined;
+    return (arr?.values ?? []).map(fromFirestoreValue);
+  }
+  if ('mapValue' in val) {
+    const map = val.mapValue as { fields?: Record<string, Record<string, unknown>> } | undefined;
+    return fromFirestoreFields(map?.fields);
+  }
+  return undefined;
+}
+
+function fromFirestoreFields(
+  fields: Record<string, Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields) return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = fromFirestoreValue(v);
+  }
+  return out;
+}
+
+export async function readFirestoreDocumentWithMeta<T = Record<string, unknown>>(
+  collection: string,
+  documentId: string,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<
+  | { ok: true; data: T | null; updateTime?: string }
+  | { ok: false; timeout?: boolean; error: string }
+> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) return { ok: false, error: tokenResult.error };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(documentId)}`;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${tokenResult.accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 404) {
+      return { ok: true, data: null };
+    }
+    if (!response.ok) {
+      const errText = await response.text();
+      return {
+        ok: false,
+        error: `Firestore read failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+      };
+    }
+    const doc = (await response.json()) as {
+      fields?: Record<string, Record<string, unknown>>;
+      updateTime?: string;
+    };
+    return {
+      ok: true,
+      data: fromFirestoreFields(doc.fields) as T,
+      updateTime: doc.updateTime,
+    };
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError' || /timeout/i.test(err.message));
+    return {
+      ok: false,
+      timeout: isTimeout,
+      error: err instanceof Error ? `Firestore read error: ${err.message}` : 'Firestore read error.',
+    };
+  }
+}
+
+export async function createFirestoreDocumentIfNotExists(
+  collection: string,
+  documentId: string,
+  payload: Record<string, unknown>,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<
+  | { ok: true; updateTime?: string }
+  | { ok: false; conflict: boolean; timeout?: boolean; error: string }
+> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) {
+    return { ok: false, conflict: false, error: tokenResult.error };
+  }
+
+  const fields: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (v !== undefined) {
+      fields[k] = toFirestoreValue(v);
+    }
+  }
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(documentId)}?currentDocument.exists=false`;
+
+  try {
+    const response = await fetchImpl(url, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${tokenResult.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (response.status === 409 || response.status === 412) {
+      return {
+        ok: false,
+        conflict: true,
+        error: `Firestore document already exists (HTTP ${response.status}).`,
+      };
+    }
+
+    if (!response.ok) {
+      const errText = await response.text();
+      return {
+        ok: false,
+        conflict: false,
+        error: `Firestore atomic create failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+      };
+    }
+
+    const doc = (await response.json().catch(() => ({}))) as { updateTime?: string };
+    return { ok: true, updateTime: doc.updateTime };
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError' || /timeout/i.test(err.message));
+    return {
+      ok: false,
+      conflict: false,
+      timeout: isTimeout,
+      error:
+        err instanceof Error
+          ? `Firestore atomic create error: ${err.message}`
+          : 'Firestore atomic create error.',
+    };
+  }
+}
+
+export async function replaceFirestoreDocumentIfUnchanged(
+  collection: string,
+  documentId: string,
+  expectedUpdateTime: string,
+  payload: Record<string, unknown>,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<
+  | { ok: true }
+  | { ok: false; conflict: boolean; timeout?: boolean; error: string }
+> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) {
+    return { ok: false, conflict: false, error: tokenResult.error };
+  }
+
+  const fields: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (v !== undefined) {
+      fields[k] = toFirestoreValue(v);
+    }
+  }
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(documentId)}?currentDocument.updateTime=${encodeURIComponent(expectedUpdateTime)}`;
+
+  try {
+    const response = await fetchImpl(url, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${tokenResult.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (response.status === 409 || response.status === 412) {
+      return {
+        ok: false,
+        conflict: true,
+        error: `Firestore precondition conflict (HTTP ${response.status}).`,
+      };
+    }
+
+    if (!response.ok) {
+      const errText = await response.text();
+      return {
+        ok: false,
+        conflict: false,
+        error: `Firestore conditional update failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+      };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError' || /timeout/i.test(err.message));
+    return {
+      ok: false,
+      conflict: false,
+      timeout: isTimeout,
+      error:
+        err instanceof Error
+          ? `Firestore conditional update error: ${err.message}`
+          : 'Firestore conditional update error.',
+    };
+  }
+}
+
+export async function readFirestoreDocument<T = Record<string, unknown>>(
+  collection: string,
+  documentId: string,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; data: T | null } | { ok: false; error: string }> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) return { ok: false, error: tokenResult.error };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(documentId)}`;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${tokenResult.accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 404) {
+      return { ok: true, data: null };
+    }
+    if (!response.ok) {
+      const errText = await response.text();
+      return {
+        ok: false,
+        error: `Firestore read failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+      };
+    }
+    const doc = (await response.json()) as {
+      fields?: Record<string, Record<string, unknown>>;
+    };
+    return { ok: true, data: fromFirestoreFields(doc.fields) as T };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `Firestore read error: ${err.message}` : 'Firestore read error.',
+    };
+  }
+}
+
+export async function deleteFirestoreDocument(
+  collection: string,
+  documentId: string,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; error?: string }> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) return { ok: false, error: tokenResult.error };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(documentId)}`;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokenResult.accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok || response.status === 404) {
+      return { ok: true };
+    }
+    const errText = await response.text();
+    return {
+      ok: false,
+      error: `Firestore delete failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? `Firestore delete error: ${err.message}` : 'Firestore delete error.',
+    };
+  }
+}
+
+export async function listFirestoreDocuments<T = Record<string, unknown>>(
+  collection: string,
+  pageSize: number,
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; documents: T[] } | { ok: false; error: string }> {
+  const tokenResult = await getFirestoreAccessToken(env, fetchImpl);
+  if (tokenResult.ok === false) return { ok: false, error: tokenResult.error };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(tokenResult.projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}?pageSize=${Math.max(1, Math.min(100, pageSize))}`;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${tokenResult.accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.status === 404) {
+      return { ok: true, documents: [] };
+    }
+    if (!response.ok) {
+      const errText = await response.text();
+      return {
+        ok: false,
+        error: `Firestore list failed (HTTP ${response.status}): ${errText.slice(0, 200)}`,
+      };
+    }
+    const data = (await response.json()) as {
+      documents?: Array<{ fields?: Record<string, Record<string, unknown>> }>;
+    };
+    const documents = (data.documents ?? []).map(
+      (d) => fromFirestoreFields(d.fields) as T,
+    );
+    return { ok: true, documents };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `Firestore list error: ${err.message}` : 'Firestore list error.',
+    };
+  }
 }
 
 export async function writeFirestoreDocument(

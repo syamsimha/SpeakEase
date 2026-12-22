@@ -10,7 +10,15 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useApp } from '../context/useApp';
-import { isValidPhoneNumber } from '../services/emergency';
+import {
+  isValidEmail,
+  isValidPhoneNumber,
+  isValidTelegramChatId,
+} from '../services/emergency';
+import {
+  registerCaregiverFcmTokenApi,
+  requestBrowserPushToken,
+} from '../services/firebaseClient';
 import type { CaregiverSlotNumber, EmergencyCaregiver } from '../types';
 
 function CaregiverSlotCard({
@@ -27,12 +35,59 @@ function CaregiverSlotCard({
   const [isEditing, setIsEditing] = useState(!isRegistered);
   const [name, setName] = useState(caregiver.name);
   const [phone, setPhone] = useState(caregiver.phone);
+  const [email, setEmail] = useState(caregiver.email ?? '');
+  const [telegramChatId, setTelegramChatId] = useState(caregiver.telegramChatId ?? '');
+  const [notificationConsent, setNotificationConsent] = useState(
+    Boolean(caregiver.notificationConsent),
+  );
+  const [fcmToken, setFcmToken] = useState(caregiver.fcmToken ?? '');
+  const [pushLoading, setPushLoading] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState('');
   const [error, setError] = useState('');
+
+  const handleEnablePush = async () => {
+    if (!notificationConsent) {
+      setPushFeedback('Enable caregiver notification consent first.');
+      return;
+    }
+    setPushLoading(true);
+    setPushFeedback('');
+    const tokenRes = await requestBrowserPushToken();
+    if (tokenRes.ok === false) {
+      setPushFeedback(tokenRes.error);
+      setPushLoading(false);
+      return;
+    }
+    const regRes = await registerCaregiverFcmTokenApi({
+      slot: caregiver.slot,
+      fcmToken: tokenRes.token,
+      notificationConsent: true,
+    });
+    if (!regRes.ok) {
+      setPushFeedback(regRes.error ?? 'Failed to register push token with backend.');
+      setPushLoading(false);
+      return;
+    }
+    setFcmToken(tokenRes.token);
+    await onSave({
+      slot: caregiver.slot,
+      name: name.trim() || caregiver.name,
+      phone: phone.trim() || caregiver.phone,
+      email: email.trim() || undefined,
+      telegramChatId: telegramChatId.trim() || undefined,
+      fcmToken: tokenRes.token,
+      notificationConsent: true,
+    });
+    setPushFeedback('Browser push notifications enabled for this caregiver slot.');
+    setPushLoading(false);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim();
+    const trimmedChatId = telegramChatId.trim();
 
     if (!trimmedName || !trimmedPhone) {
       setError(t.emergency.missingNameOrPhoneError);
@@ -42,12 +97,24 @@ function CaregiverSlotCard({
       setError(t.emergency.invalidPhoneError);
       return;
     }
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Please enter a valid caregiver email address.');
+      return;
+    }
+    if (!isValidTelegramChatId(trimmedChatId)) {
+      setError('Telegram Chat ID must be a numeric ID (5 to 20 digits).');
+      return;
+    }
 
     setError('');
     const ok = await onSave({
       slot: caregiver.slot,
       name: trimmedName,
       phone: trimmedPhone,
+      email: trimmedEmail || undefined,
+      telegramChatId: trimmedChatId || undefined,
+      fcmToken: fcmToken || caregiver.fcmToken,
+      notificationConsent,
     });
     if (ok) {
       showToast(t.emergency.contactSavedToast, 'success');
@@ -60,6 +127,9 @@ function CaregiverSlotCard({
     if (ok) {
       setName('');
       setPhone('');
+      setEmail('');
+      setTelegramChatId('');
+      setNotificationConsent(false);
       setError('');
       setIsEditing(true);
       showToast(t.emergency.contactClearedToast, 'info');
@@ -69,6 +139,9 @@ function CaregiverSlotCard({
   const slotTitle = `${t.emergency.caregiverSlot} ${caregiver.slot}`;
   const nameInputId = `caregiver-slot-${caregiver.slot}-name`;
   const phoneInputId = `caregiver-slot-${caregiver.slot}-phone`;
+  const emailInputId = `caregiver-slot-${caregiver.slot}-email`;
+  const telegramInputId = `caregiver-slot-${caregiver.slot}-telegram`;
+  const consentInputId = `caregiver-slot-${caregiver.slot}-consent`;
 
   return (
     <div
@@ -138,6 +211,75 @@ function CaregiverSlotCard({
             />
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor={emailInputId}
+                className="mb-1 block text-xs font-semibold text-[var(--se-text-muted)]"
+              >
+                Email (optional — Resend)
+              </label>
+              <input
+                id={emailInputId}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="caregiver@example.com"
+                className="w-full rounded-xl border border-[var(--se-border)] bg-[var(--se-surface)] px-3 py-2 text-sm text-[var(--se-text)]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={telegramInputId}
+                className="mb-1 block text-xs font-semibold text-[var(--se-text-muted)]"
+              >
+                Telegram Chat ID (optional)
+              </label>
+              <input
+                id={telegramInputId}
+                type="text"
+                inputMode="numeric"
+                value={telegramChatId}
+                onChange={(e) => setTelegramChatId(e.target.value)}
+                placeholder="e.g. 123456789"
+                className="w-full rounded-xl border border-[var(--se-border)] bg-[var(--se-surface)] px-3 py-2 text-sm text-[var(--se-text)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border border-[var(--se-border)] bg-[var(--se-surface-soft)] p-2.5">
+            <input
+              id={consentInputId}
+              type="checkbox"
+              checked={notificationConsent}
+              onChange={(e) => setNotificationConsent(e.target.checked)}
+              className="mt-0.5 h-5 w-5 accent-[var(--se-accent)] shrink-0"
+            />
+            <label htmlFor={consentInputId} className="text-xs font-semibold text-[var(--se-text)]">
+              Caregiver consents to receive emergency alerts via Telegram, Email, or Push.
+            </label>
+          </div>
+
+          {notificationConsent && (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={pushLoading}
+                onClick={() => void handleEnablePush()}
+                className="se-btn rounded-xl border border-[var(--se-border)] bg-[var(--se-surface)] px-3 py-1.5 text-xs font-bold text-[var(--se-accent)] hover:bg-[var(--se-surface-soft)] disabled:opacity-60"
+              >
+                {pushLoading
+                  ? 'Requesting push token…'
+                  : fcmToken
+                    ? 'Refresh Browser Push Token'
+                    : 'Enable Browser Push Alerts (FCM)'}
+              </button>
+              {pushFeedback && (
+                <p className="text-xs text-[var(--se-text-muted)]">{pushFeedback}</p>
+              )}
+            </div>
+          )}
+
           {error && (
             <p role="alert" className="text-sm font-semibold text-[var(--se-danger)]">
               {error}
@@ -181,6 +323,17 @@ function CaregiverSlotCard({
               <Phone className="h-4 w-4 text-[var(--se-accent)]" aria-hidden="true" />
               <span>{caregiver.phone}</span>
             </p>
+            {(caregiver.email || caregiver.telegramChatId) && (
+              <p className="mt-1 text-xs text-[var(--se-text-muted)]">
+                {[
+                  caregiver.email ? `Email: ${caregiver.email}` : '',
+                  caregiver.telegramChatId ? `Telegram: ${caregiver.telegramChatId}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}{' '}
+                ({caregiver.notificationConsent ? 'Consent granted' : 'Consent pending'})
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">

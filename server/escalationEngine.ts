@@ -8,9 +8,24 @@ import {
   initiateExotelTwoWayBridge,
   verifyWebhookSignature,
 } from './exotelService.ts';
-import { writeFirestoreDocument } from './firebaseAdminRest.ts';
-import { sendMsg91EmergencySms, type Msg91RecipientResult } from './msg91Service.ts';
-import { isProductionModeActive } from './secretStore.ts';
+import { sendFcmEmergencyPushes, type FcmRecipientResult } from './fcmService.ts';
+import { clearStoredFcmToken, resolveStoredFcmToken } from './fcmTokenStore.ts';
+import {
+  createFirestoreDocumentIfNotExists,
+  listFirestoreDocuments,
+  readFirestoreDocument,
+  readFirestoreDocumentWithMeta,
+  replaceFirestoreDocumentIfUnchanged,
+  writeFirestoreDocument,
+} from './firebaseAdminRest.ts';
+import {
+  getMsg91Config,
+  sendMsg91EmergencySms,
+  type Msg91RecipientResult,
+} from './msg91Service.ts';
+import { sendResendEmergencyEmails, type ResendRecipientResult } from './resendService.ts';
+import { isProductionModeActive, resolveAllSecrets } from './secretStore.ts';
+import { sendTelegramEmergencyAlerts, type TelegramRecipientResult } from './telegramService.ts';
 
 export type EscalationStatus =
   | 'created'
@@ -38,6 +53,10 @@ export interface EscalationCaregiverRecord {
   slot: number;
   name: string;
   phone: string;
+  email?: string;
+  telegramChatId?: string;
+  fcmToken?: string;
+  notificationConsent?: boolean;
 }
 
 export interface EscalationCallAttempt {
@@ -93,6 +112,9 @@ export interface EmergencyRequestRecord {
   } | null;
   smsProvider: 'msg91' | 'none';
   smsResults: Msg91RecipientResult[];
+  telegramResults?: TelegramRecipientResult[];
+  emailResults?: ResendRecipientResult[];
+  fcmResults?: FcmRecipientResult[];
   bridgeState: BridgeCallState;
   firestoreSynced: boolean;
   createdAt: string;
@@ -127,7 +149,7 @@ function loadQueueFromDisk(): void {
 }
 
 function persistQueueToDisk(env: Record<string, string | undefined>): void {
-  if (env.VERCEL === '1') return;
+  if (env.VERCEL === '1' || isProductionModeActive(env)) return;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const all = Array.from(emergencyMemoryStore.values())
@@ -145,7 +167,8 @@ function persistQueueToDisk(env: Record<string, string | undefined>): void {
 async function mirrorToFirestore(
   record: EmergencyRequestRecord,
   env: Record<string, string | undefined>,
-): Promise<void> {
+  fetchImpl?: typeof fetch,
+): Promise<{ ok: boolean; error?: string }> {
   const res = await writeFirestoreDocument(
     'emergencyRequests',
     record.emergencyId,
@@ -153,14 +176,21 @@ async function mirrorToFirestore(
       ...record,
     } as unknown as Record<string, unknown>,
     env,
+    fetchImpl,
   );
   record.firestoreSynced = res.ok;
+  return res;
 }
 
 function generateEmergencyId(): string {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `SE-${datePart}-${rand}`;
+}
+
+export function resetEscalationMemoryForTests(): void {
+  emergencyMemoryStore.clear();
+  queueLoaded = false;
 }
 
 export function getEmergencyRecord(
@@ -170,11 +200,55 @@ export function getEmergencyRecord(
   return emergencyMemoryStore.get(emergencyId) ?? null;
 }
 
+export async function getEmergencyRecordAsync(
+  emergencyId: string,
+  env: Record<string, string | undefined>,
+  fetchImpl?: typeof fetch,
+): Promise<EmergencyRequestRecord | null> {
+  loadQueueFromDisk();
+  const cached = emergencyMemoryStore.get(emergencyId);
+  if (cached) return cached;
+
+  const fsRes = await readFirestoreDocument<EmergencyRequestRecord>(
+    'emergencyRequests',
+    emergencyId,
+    env,
+    fetchImpl,
+  );
+  if (fsRes.ok && fsRes.data?.emergencyId) {
+    emergencyMemoryStore.set(fsRes.data.emergencyId, fsRes.data);
+    return fsRes.data;
+  }
+  return null;
+}
+
 export function listEmergencyRecords(limit = 20): EmergencyRequestRecord[] {
   loadQueueFromDisk();
   return Array.from(emergencyMemoryStore.values())
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, Math.max(1, Math.min(100, limit)));
+}
+
+export async function listEmergencyRecordsAsync(
+  limit = 20,
+  env: Record<string, string | undefined> = {},
+  fetchImpl?: typeof fetch,
+): Promise<EmergencyRequestRecord[]> {
+  loadQueueFromDisk();
+  const fsRes = await listFirestoreDocuments<EmergencyRequestRecord>(
+    'emergencyRequests',
+    limit,
+    env,
+    fetchImpl,
+  );
+  if (fsRes.ok) {
+    for (const rec of fsRes.documents) {
+      if (rec?.emergencyId) {
+        emergencyMemoryStore.set(rec.emergencyId, rec);
+      }
+    }
+  }
+  return listEmergencyRecords(limit);
 }
 
 function findRecentDuplicate(
@@ -210,10 +284,12 @@ function formatLocationSummary(loc: EmergencyRequestRecord['location']): string 
 function buildMapsUrl(loc: EmergencyRequestRecord['location']): string {
   if (loc.mapsUrl) return loc.mapsUrl;
   if (typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
-    return `https://www.google.com/maps?q=${loc.latitude.toFixed(6)},${loc.longitude.toFixed(6)}`;
+    const lat = loc.latitude.toFixed(6);
+    const lon = loc.longitude.toFixed(6);
+    return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
   }
   if (loc.manualAddress?.trim()) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc.manualAddress.trim())}`;
+    return `https://www.openstreetmap.org/search?query=${encodeURIComponent(loc.manualAddress.trim())}`;
   }
   return '';
 }
@@ -318,6 +394,20 @@ async function callNextCaregiverInSequence(
   );
 }
 
+interface IdempotencyLockDoc {
+  emergencyId: string;
+  idempotencyKey: string;
+  createdAtMs: number;
+}
+
+function isFirestoreConfigured(env: Record<string, string | undefined>): boolean {
+  const secrets = resolveAllSecrets(env);
+  return Boolean(
+    (secrets.FIREBASE_PROJECT_ID ?? '').trim() &&
+      (secrets.FIREBASE_SERVICE_ACCOUNT_JSON ?? '').trim(),
+  );
+}
+
 export async function createAndStartEmergencyEscalation(params: {
   emergencyType: string;
   emergencyPhrase: string;
@@ -329,42 +419,220 @@ export async function createAndStartEmergencyEscalation(params: {
   fetchImpl?: typeof fetch;
 }): Promise<{
   duplicate: boolean;
-  record: EmergencyRequestRecord;
+  unavailable?: boolean;
+  error?: string;
+  record?: EmergencyRequestRecord;
   productionModeActive: boolean;
 }> {
   loadQueueFromDisk();
   const productionActive = isProductionModeActive(params.env);
+  const isProdEnv = params.env.VERCEL === '1' || productionActive;
   const effectiveTestMode = Boolean(params.testMode) || !productionActive;
 
   const idempotencyKey = `${params.userContact.phone || 'anon'}:${params.emergencyType}:${effectiveTestMode ? 'test' : 'prod'}`;
-  const existing = findRecentDuplicate(idempotencyKey);
-  if (existing) {
+  const fsConfigured = isFirestoreConfigured(params.env);
+
+  if (isProdEnv && !fsConfigured) {
     return {
-      duplicate: true,
-      record: existing,
+      duplicate: false,
+      unavailable: true,
+      error:
+        'Firestore service account is required for cross-instance emergency deduplication in production.',
       productionModeActive: productionActive,
     };
   }
 
-  const nowIso = new Date().toISOString();
   const emergencyId = generateEmergencyId();
-  const cleanCaregivers = params.caregivers
-    .slice(0, 4)
-    .map((c, idx) => ({
-      slot: typeof c.slot === 'number' && c.slot >= 1 && c.slot <= 4 ? c.slot : idx + 1,
-      name: (c.name ?? '').trim(),
-      phone: (c.phone ?? '').trim(),
-    }));
+  const nowMs = Date.now();
+
+  if (fsConfigured) {
+    const lockDocId = crypto.createHash('sha256').update(idempotencyKey).digest('hex');
+    const createLock = await createFirestoreDocumentIfNotExists(
+      'emergencyIdempotency',
+      lockDocId,
+      {
+        emergencyId,
+        idempotencyKey,
+        createdAtMs: nowMs,
+      },
+      params.env,
+      params.fetchImpl,
+    );
+
+    if (createLock.ok === false) {
+      if (!createLock.conflict) {
+        if (isProdEnv) {
+          recordAuditEvent(
+            {
+              action: 'emergency.create',
+              actor: 'escalation-engine',
+              integration: 'firebase',
+              status: 'error',
+              detail: `Firestore idempotency lock failed: ${createLock.error}`,
+            },
+            params.env,
+          );
+          return {
+            duplicate: false,
+            unavailable: true,
+            error: createLock.error,
+            productionModeActive: productionActive,
+          };
+        }
+      } else {
+        const existingLock = await readFirestoreDocumentWithMeta<IdempotencyLockDoc>(
+          'emergencyIdempotency',
+          lockDocId,
+          params.env,
+          params.fetchImpl,
+        );
+        if (existingLock.ok === false) {
+          if (isProdEnv) {
+            return {
+              duplicate: false,
+              unavailable: true,
+              error: existingLock.error,
+              productionModeActive: productionActive,
+            };
+          }
+        } else if (existingLock.data) {
+          const ageMs = nowMs - Number(existingLock.data.createdAtMs ?? 0);
+          if (ageMs >= 0 && ageMs <= DUPLICATE_WINDOW_MS) {
+            const existingRec = await getEmergencyRecordAsync(
+              existingLock.data.emergencyId,
+              params.env,
+              params.fetchImpl,
+            );
+            return {
+              duplicate: true,
+              record:
+                existingRec ??
+                ({
+                  emergencyId: existingLock.data.emergencyId,
+                  idempotencyKey,
+                  testMode: effectiveTestMode,
+                  emergencyType: params.emergencyType.trim() || 'Emergency Alert',
+                  emergencyPhrase: params.emergencyPhrase.trim(),
+                  userContact: params.userContact,
+                  location: params.location,
+                  caregivers: [],
+                  escalationStatus: 'created',
+                  currentSlot: null,
+                  currentCycle: 1,
+                  maxCycles: 1,
+                  attemptCount: 0,
+                  callTimeoutSeconds: 20,
+                  callAttempts: [],
+                  acceptedBy: null,
+                  smsProvider: 'none',
+                  smsResults: [],
+                  bridgeState: {
+                    status: 'idle',
+                    message: 'Duplicate request matched in-flight emergency.',
+                    updatedAt: new Date(nowMs).toISOString(),
+                  },
+                  firestoreSynced: true,
+                  createdAt: new Date(existingLock.data.createdAtMs).toISOString(),
+                  updatedAt: new Date(nowMs).toISOString(),
+                } as EmergencyRequestRecord),
+              productionModeActive: productionActive,
+            };
+          }
+
+          // Expired 30s window: atomically replace lock using updateTime precondition
+          if (existingLock.updateTime) {
+            const replaced = await replaceFirestoreDocumentIfUnchanged(
+              'emergencyIdempotency',
+              lockDocId,
+              existingLock.updateTime,
+              {
+                emergencyId,
+                idempotencyKey,
+                createdAtMs: nowMs,
+              },
+              params.env,
+              params.fetchImpl,
+            );
+            if (replaced.ok === false) {
+              if (!replaced.conflict && isProdEnv) {
+                return {
+                  duplicate: false,
+                  unavailable: true,
+                  error: replaced.error,
+                  productionModeActive: productionActive,
+                };
+              }
+              if (replaced.conflict) {
+                const winner = await readFirestoreDocumentWithMeta<IdempotencyLockDoc>(
+                  'emergencyIdempotency',
+                  lockDocId,
+                  params.env,
+                  params.fetchImpl,
+                );
+                if (winner.ok && winner.data?.emergencyId) {
+                  const winnerRec = await getEmergencyRecordAsync(
+                    winner.data.emergencyId,
+                    params.env,
+                    params.fetchImpl,
+                  );
+                  if (winnerRec) {
+                    return {
+                      duplicate: true,
+                      record: winnerRec,
+                      productionModeActive: productionActive,
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  } else {
+    const existing = findRecentDuplicate(idempotencyKey);
+    if (existing) {
+      return {
+        duplicate: true,
+        record: existing,
+        productionModeActive: productionActive,
+      };
+    }
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const cleanCaregivers: EscalationCaregiverRecord[] = [];
+  for (let idx = 0; idx < Math.min(4, params.caregivers.length); idx += 1) {
+    const c = params.caregivers[idx];
+    const slot =
+      typeof c.slot === 'number' && c.slot >= 1 && c.slot <= 4 ? c.slot : idx + 1;
+    const explicitToken =
+      typeof c.fcmToken === 'string' && c.fcmToken.trim()
+        ? c.fcmToken.trim().slice(0, 512)
+        : undefined;
+    const resolvedToken =
+      explicitToken ?? (await resolveStoredFcmToken(slot, params.env, params.fetchImpl));
+    cleanCaregivers.push({
+      slot,
+      name: (c.name ?? '').trim().slice(0, 80),
+      phone: (c.phone ?? '').trim().slice(0, 30),
+      email: typeof c.email === 'string' ? c.email.trim().slice(0, 254) : undefined,
+      telegramChatId:
+        typeof c.telegramChatId === 'string' ? c.telegramChatId.trim().slice(0, 32) : undefined,
+      fcmToken: resolvedToken,
+      notificationConsent: Boolean(c.notificationConsent),
+    });
+  }
 
   const record: EmergencyRequestRecord = {
     emergencyId,
     idempotencyKey,
     testMode: effectiveTestMode,
-    emergencyType: params.emergencyType.trim() || 'Emergency Alert',
-    emergencyPhrase: params.emergencyPhrase.trim(),
+    emergencyType: params.emergencyType.trim().slice(0, 120) || 'Emergency Alert',
+    emergencyPhrase: params.emergencyPhrase.trim().slice(0, 500),
     userContact: {
-      name: (params.userContact.name ?? '').trim(),
-      phone: (params.userContact.phone ?? '').trim(),
+      name: (params.userContact.name ?? '').trim().slice(0, 80),
+      phone: (params.userContact.phone ?? '').trim().slice(0, 30),
     },
     location: {
       ...params.location,
@@ -374,16 +642,19 @@ export async function createAndStartEmergencyEscalation(params: {
     escalationStatus: effectiveTestMode ? 'test-mode' : 'created',
     currentSlot: null,
     currentCycle: 1,
-    maxCycles: 2,
+    maxCycles: 1,
     attemptCount: 0,
     callTimeoutSeconds: 20,
     callAttempts: [],
     acceptedBy: null,
-    smsProvider: 'msg91',
+    smsProvider: 'none',
     smsResults: [],
+    telegramResults: [],
+    emailResults: [],
+    fcmResults: [],
     bridgeState: {
       status: 'idle',
-      message: 'Waiting for a caregiver to accept (Press 1).',
+      message: 'Use native Call or SMS buttons for user-confirmed voice/text contact.',
       updatedAt: nowIso,
     },
     firestoreSynced: false,
@@ -393,62 +664,145 @@ export async function createAndStartEmergencyEscalation(params: {
 
   emergencyMemoryStore.set(emergencyId, record);
 
-  if (effectiveTestMode) {
-    record.smsResults = cleanCaregivers.map((cg) => ({
-      slot: cg.slot,
-      name: cg.name || `Caregiver ${cg.slot}`,
-      phone: cg.phone,
-      status: cg.phone ? 'not-configured' : 'skipped',
-      error: cg.phone
-        ? 'TEST MODE dry-run — no real MSG91 SMS sent.'
-        : 'No mobile number registered for this slot.',
-      attemptedAt: Date.now(),
-    }));
-    await callNextCaregiverInSequence(record, params.env, params.fetchImpl);
-    record.escalationStatus = 'test-mode';
-  } else {
-    // 1. Send MSG91 SMS alerts to all configured caregivers
-    const smsRes = await sendMsg91EmergencySms({
-      emergencyId,
-      emergencyType: record.emergencyType,
-      userName: record.userContact.name,
-      locationText: formatLocationSummary(record.location),
-      mapsUrl: record.location.mapsUrl ?? '',
+  const locationSummary = formatLocationSummary(record.location);
+  const mapLine = record.location.mapsUrl ? `\nMap: ${record.location.mapsUrl}` : '';
+  const alertText = [
+    `SpeakEase EMERGENCY (${emergencyId}): ${record.emergencyType}`,
+    record.emergencyPhrase || '',
+    record.userContact.name || record.userContact.phone
+      ? `User: ${[record.userContact.name, record.userContact.phone].filter(Boolean).join(' - ')}`
+      : '',
+    `Location: ${locationSummary}${mapLine}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const msg91Cfg = getMsg91Config(params.env);
+  const consentingSmsCaregivers = cleanCaregivers.filter((c) => Boolean(c.notificationConsent));
+
+  const [telegramResults, emailResults, fcmResults, msg91Response] = await Promise.all([
+    sendTelegramEmergencyAlerts({
       caregivers: cleanCaregivers,
+      messageText: alertText,
+      testMode: effectiveTestMode,
       env: params.env,
       fetchImpl: params.fetchImpl,
-    });
-    record.smsResults = smsRes.results;
-    recordAuditEvent(
-      {
-        action: 'emergency.sms',
-        actor: 'escalation-engine',
-        integration: 'msg91',
-        status: smsRes.configured ? 'ok' : 'warning',
-        detail: `${emergencyId}: MSG91 sent ${smsRes.results.filter((r) => r.status === 'sent').length} SMS messages.`,
-      },
-      params.env,
-    );
+    }),
+    sendResendEmergencyEmails({
+      caregivers: cleanCaregivers,
+      subject: `SpeakEase Emergency: ${record.emergencyType}`,
+      messageText: alertText,
+      testMode: effectiveTestMode,
+      env: params.env,
+    }),
+    sendFcmEmergencyPushes({
+      caregivers: cleanCaregivers,
+      title: `SpeakEase Emergency: ${record.emergencyType}`,
+      body: record.emergencyPhrase || `Location: ${locationSummary}`,
+      testMode: effectiveTestMode,
+      env: params.env,
+    }),
+    !effectiveTestMode && msg91Cfg.configured && consentingSmsCaregivers.length > 0
+      ? sendMsg91EmergencySms({
+          emergencyId,
+          emergencyType: record.emergencyType,
+          userName: record.userContact.name,
+          locationText: locationSummary,
+          mapsUrl: record.location.mapsUrl ?? '',
+          caregivers: consentingSmsCaregivers.map((c) => ({
+            slot: c.slot,
+            name: c.name,
+            phone: c.phone,
+          })),
+          env: params.env,
+          fetchImpl: params.fetchImpl,
+        })
+      : Promise.resolve({
+          configured: msg91Cfg.configured,
+          results: cleanCaregivers.map((c): Msg91RecipientResult => ({
+            slot: c.slot,
+            name: c.name || `Caregiver ${c.slot}`,
+            phone: c.phone,
+            status: effectiveTestMode || !c.notificationConsent || !c.phone.trim()
+              ? 'skipped'
+              : 'not-configured',
+            error: effectiveTestMode
+              ? 'TEST MODE dry-run — no real SMS sent.'
+              : !c.notificationConsent
+                ? 'Caregiver notification consent not granted.'
+                : !c.phone.trim()
+                  ? 'No mobile number registered for this slot.'
+                  : `Missing MSG91 configuration: ${msg91Cfg.missing.join(', ')}.`,
+            attemptedAt: nowMs,
+          })),
+        }),
+  ]);
 
-    // 2. Initiate Exotel sequential call starting at Caregiver 1 (20s timeout)
-    const exotelCfg = getExotelConfig(params.env);
-    if (!exotelCfg.configured) {
-      record.escalationStatus = 'blocked-not-configured';
-      record.callAttempts.push({
-        attemptNumber: 1,
-        cycle: 1,
-        slot: cleanCaregivers[0]?.slot ?? 1,
-        name: cleanCaregivers[0]?.name || 'Caregiver 1',
-        phone: cleanCaregivers[0]?.phone || '',
-        startedAt: nowIso,
-        updatedAt: nowIso,
-        outcome: 'not-configured',
-        error: `Exotel not configured (missing: ${exotelCfg.missing.join(', ')}).`,
-      });
-    } else {
-      await callNextCaregiverInSequence(record, params.env, params.fetchImpl);
+  record.telegramResults = telegramResults;
+  record.emailResults = emailResults;
+  record.fcmResults = fcmResults;
+  record.smsProvider = msg91Cfg.configured ? 'msg91' : 'none';
+  record.smsResults = msg91Response.results;
+
+  // Purge any expired/unregistered FCM tokens automatically
+  for (const fcmRes of fcmResults) {
+    if (fcmRes.tokenExpired) {
+      await clearStoredFcmToken(fcmRes.slot, params.env, params.fetchImpl);
     }
   }
+
+  if (effectiveTestMode) {
+    record.escalationStatus = 'test-mode';
+  } else {
+    const anyAccepted =
+      telegramResults.some((r) => r.status === 'accepted') ||
+      emailResults.some((r) => r.status === 'accepted') ||
+      fcmResults.some((r) => r.status === 'accepted') ||
+      record.smsResults.some((r) => r.status === 'sent');
+    const allUnconfiguredOrSkipped =
+      [...telegramResults, ...emailResults, ...fcmResults].every(
+        (r) => r.status === 'not-configured' || r.status === 'skipped',
+      ) &&
+      record.smsResults.every(
+        (r) => r.status === 'not-configured' || r.status === 'skipped',
+      );
+    record.escalationStatus = anyAccepted
+      ? 'accepted'
+      : allUnconfiguredOrSkipped
+        ? 'blocked-not-configured'
+        : 'created';
+  }
+
+  recordAuditEvent(
+    {
+      action: 'emergency.telegram',
+      actor: 'escalation-engine',
+      integration: 'telegram',
+      status: telegramResults.some((r) => r.status === 'accepted') ? 'ok' : 'warning',
+      detail: `${emergencyId}: Telegram accepted=${telegramResults.filter((r) => r.status === 'accepted').length}, simulated=${telegramResults.filter((r) => r.status === 'simulated').length}`,
+    },
+    params.env,
+  );
+  recordAuditEvent(
+    {
+      action: 'emergency.email',
+      actor: 'escalation-engine',
+      integration: 'resend',
+      status: emailResults.some((r) => r.status === 'accepted') ? 'ok' : 'warning',
+      detail: `${emergencyId}: Resend accepted=${emailResults.filter((r) => r.status === 'accepted').length}, simulated=${emailResults.filter((r) => r.status === 'simulated').length}`,
+    },
+    params.env,
+  );
+  recordAuditEvent(
+    {
+      action: 'emergency.fcm',
+      actor: 'escalation-engine',
+      integration: 'firebase',
+      status: fcmResults.some((r) => r.status === 'accepted') ? 'ok' : 'warning',
+      detail: `${emergencyId}: FCM accepted=${fcmResults.filter((r) => r.status === 'accepted').length}, expired=${fcmResults.filter((r) => r.tokenExpired).length}, simulated=${fcmResults.filter((r) => r.status === 'simulated').length}`,
+    },
+    params.env,
+  );
 
   recordAuditEvent(
     {
@@ -461,7 +815,19 @@ export async function createAndStartEmergencyEscalation(params: {
   );
 
   persistQueueToDisk(params.env);
-  await mirrorToFirestore(record, params.env);
+  const fsSync = await mirrorToFirestore(record, params.env, params.fetchImpl);
+  if (!fsSync.ok && (params.env.VERCEL === '1' || isProductionModeActive(params.env))) {
+    recordAuditEvent(
+      {
+        action: 'emergency.bridge',
+        actor: 'escalation-engine',
+        integration: 'firebase',
+        status: 'error',
+        detail: `${record.emergencyId}: Firestore persistence failed (${fsSync.error ?? 'unknown error'}).`,
+      },
+      params.env,
+    );
+  }
 
   return {
     duplicate: false,
@@ -685,7 +1051,19 @@ export async function triggerTwoWayBridge(params: {
       };
   record.updatedAt = new Date().toISOString();
   persistQueueToDisk(params.env);
-  await mirrorToFirestore(record, params.env);
+  const fsSync = await mirrorToFirestore(record, params.env, params.fetchImpl);
+  if (!fsSync.ok && (params.env.VERCEL === '1' || isProductionModeActive(params.env))) {
+    recordAuditEvent(
+      {
+        action: 'emergency.bridge',
+        actor: 'escalation-engine',
+        integration: 'firebase',
+        status: 'error',
+        detail: `${record.emergencyId}: Firestore persistence failed (${fsSync.error ?? 'unknown error'}).`,
+      },
+      params.env,
+    );
+  }
 
   recordAuditEvent(
     {

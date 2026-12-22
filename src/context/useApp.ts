@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { TranslationDictionary } from '../data/translations';
 import type { SpeechIssue } from '../hooks/useSpeech';
+import type { EscalationRecord } from '../services/integrationApi';
 import type { SentenceToken } from '../services/sentence';
 import type {
   CaregiverSlotNumber,
@@ -79,6 +80,7 @@ export interface AppContextValue {
   startCallAllQueue: () => void;
   setCallAllQueueIndex: (index: number | null) => void;
   clearEmergencyAlert: () => void;
+  applyEscalationResult: (record: EscalationRecord) => void;
   showToast: (text: string, variant?: 'success' | 'error' | 'info') => void;
   dismissToast: () => void;
   clearActiveMessage: () => void;

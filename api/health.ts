@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAdminAuthConfigured } from '../server/adminAuth.js';
-import { getExotelConfig } from '../server/exotelService.js';
-import { getMsg91Config } from '../server/msg91Service.js';
+import { getFcmConfig } from '../server/fcmService.js';
+import { getResendConfig } from '../server/resendService.js';
 import {
   getPublicFirebaseWebConfig,
   isEncryptedStoreAvailable,
   isProductionModeActive,
 } from '../server/secretStore.js';
+import { getTelegramConfig } from '../server/telegramService.js';
 
 export default function handler(_req: IncomingMessage, res: ServerResponse) {
   const env = process.env;
@@ -21,8 +22,9 @@ export default function handler(_req: IncomingMessage, res: ServerResponse) {
       adminAuth: isAdminAuthConfigured(env),
       encryptedStore: isEncryptedStoreAvailable(env),
       firebaseConfigured: getPublicFirebaseWebConfig(env).configured,
-      exotelConfigured: getExotelConfig(env).configured,
-      msg91Configured: getMsg91Config(env).configured,
+      telegramConfigured: getTelegramConfig(env).configured,
+      resendConfigured: getResendConfig(env).configured,
+      fcmConfigured: getFcmConfig(env).configured,
       productionModeEnabled: isProductionModeActive(env),
     }),
   );

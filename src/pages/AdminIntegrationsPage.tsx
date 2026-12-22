@@ -48,15 +48,21 @@ const INTEGRATION_GROUPS: Array<{
 }> = [
   {
     id: 'firebase',
-    title: 'Firebase (Authentication & Cloud Firestore)',
+    title: 'Firebase (Authentication, Cloud Firestore & FCM Web Push)',
     description:
-      'Enables user/caregiver sign-in, Firestore caregiver sync, real-time emergency updates, and server-side audit logs.',
+      'Enables user/caregiver sign-in, Firestore caregiver sync, real-time emergency updates, and browser push notifications.',
   },
   {
-    id: 'exotel',
-    title: 'Exotel (Automated Sequential Outbound Calling)',
+    id: 'telegram',
+    title: 'Telegram Bot API (Free Caregiver Emergency Alerts)',
     description:
-      'Places real outbound calls sequentially (Caregiver 1 → 2 → 3 → 4, 20s timeout) with DTMF press-1 acceptance webhooks and optional 2-way call bridge.',
+      'Sends instant emergency alerts with OpenStreetMap location links to consenting caregivers via your @BotFather Telegram bot.',
+  },
+  {
+    id: 'resend',
+    title: 'Resend (Free Tier Emergency Email Notifications)',
+    description:
+      'Sends emergency email alerts with location details to consenting caregivers using your verified Resend sender domain.',
   },
   {
     id: 'msg91',

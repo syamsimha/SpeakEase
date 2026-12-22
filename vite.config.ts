@@ -6,18 +6,20 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { handleAdminConfigRequest } from './api/admin-config.ts';
 import { handleEmergencyEscalateRequest } from './api/emergency-escalate.ts';
 import { handleExotelWebhookRequest } from './api/exotel-webhook.ts';
+import { handleFcmTokenRequest } from './api/fcm-token.ts';
 import { isAdminAuthConfigured } from './server/adminAuth.ts';
 import {
   handleEmergencyAlertPost,
   handleEmergencyStatus,
 } from './server/emergencyApiHandler.ts';
-import { getExotelConfig } from './server/exotelService.ts';
-import { getMsg91Config } from './server/msg91Service.ts';
+import { getFcmConfig } from './server/fcmService.ts';
+import { getResendConfig } from './server/resendService.ts';
 import {
   getPublicFirebaseWebConfig,
   isEncryptedStoreAvailable,
   isProductionModeActive,
 } from './server/secretStore.ts';
+import { getTelegramConfig } from './server/telegramService.ts';
 
 function speakeaseEmergencyApiPlugin(mode: string): Plugin {
   return {
@@ -50,8 +52,9 @@ function speakeaseEmergencyApiPlugin(mode: string): Plugin {
           adminAuth: isAdminAuthConfigured(runtimeEnv),
           encryptedStore: isEncryptedStoreAvailable(runtimeEnv),
           firebaseConfigured: getPublicFirebaseWebConfig(runtimeEnv).configured,
-          exotelConfigured: getExotelConfig(runtimeEnv).configured,
-          msg91Configured: getMsg91Config(runtimeEnv).configured,
+          telegramConfigured: getTelegramConfig(runtimeEnv).configured,
+          resendConfigured: getResendConfig(runtimeEnv).configured,
+          fcmConfigured: getFcmConfig(runtimeEnv).configured,
           productionModeEnabled: isProductionModeActive(runtimeEnv),
         });
       });
@@ -74,6 +77,10 @@ function speakeaseEmergencyApiPlugin(mode: string): Plugin {
 
       server.middlewares.use('/api/exotel-webhook', (req, res) => {
         void handleExotelWebhookRequest(req, res, getRuntimeEnv());
+      });
+
+      server.middlewares.use('/api/fcm-token', (req, res) => {
+        void handleFcmTokenRequest(req, res, getRuntimeEnv());
       });
 
       server.middlewares.use('/api/emergency-alert', (req, res, next) => {

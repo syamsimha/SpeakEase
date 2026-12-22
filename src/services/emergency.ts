@@ -46,18 +46,35 @@ export function isValidPhoneNumber(raw: string): boolean {
   return digits.length >= 7 && digits.length <= 15;
 }
 
-export function buildGoogleMapsUrl(coords: {
+export function isValidEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed) && trimmed.length <= 254;
+}
+
+export function isValidTelegramChatId(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return /^-?\d{5,20}$/.test(trimmed);
+}
+
+export function buildOpenStreetMapUrl(coords: {
   latitude: number;
   longitude: number;
 }): string {
-  return `https://www.google.com/maps?q=${coords.latitude.toFixed(6)},${coords.longitude.toFixed(6)}`;
+  const lat = coords.latitude.toFixed(6);
+  const lon = coords.longitude.toFixed(6);
+  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
 }
 
-export function buildManualMapsUrl(address: string): string {
+export function buildManualOsmUrl(address: string): string {
   const trimmed = address.trim();
   if (!trimmed) return '';
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`;
+  return `https://www.openstreetmap.org/search?query=${encodeURIComponent(trimmed)}`;
 }
+
+export const buildGoogleMapsUrl = buildOpenStreetMapUrl;
+export const buildManualMapsUrl = buildManualOsmUrl;
 
 export function buildTelUrl(phone: string): string {
   const normalized = normalizePhoneNumber(phone);
@@ -389,4 +406,70 @@ export function deriveOverallWorkflowStatus(
   if (sentCount === attempted.length) return 'active';
   if (sentCount > 0) return 'partial';
   return 'attention-needed';
+}
+
+export function deriveMultiChannelWorkflowStatus(
+  smsResults: CaregiverNotificationResult[],
+  channelResults?: {
+    telegram?: Array<{ status: string }>;
+    email?: Array<{ status: string }>;
+    fcm?: Array<{ status: string }>;
+    sms?: Array<{ status: string }>;
+  },
+): EmergencyAlertState['status'] {
+  if (!channelResults) {
+    return deriveOverallWorkflowStatus(smsResults);
+  }
+
+  const allEntries = [
+    ...(channelResults.telegram ?? []),
+    ...(channelResults.email ?? []),
+    ...(channelResults.fcm ?? []),
+    ...(channelResults.sms ?? []),
+  ];
+  const attempted = allEntries.filter((r) => r.status !== 'skipped');
+  if (attempted.length === 0) {
+    return 'attention-needed';
+  }
+
+  const isSuccess = (s: string) => s === 'accepted' || s === 'sent' || s === 'simulated';
+  const successCount = attempted.filter((r) => isSuccess(r.status)).length;
+
+  if (successCount === attempted.length) return 'active';
+  if (successCount > 0) return 'partial';
+  return 'attention-needed';
+}
+
+export function deriveOverallChannelError(
+  channelResults: {
+    telegram?: Array<{ status: string; error?: string }>;
+    email?: Array<{ status: string; error?: string }>;
+    fcm?: Array<{ status: string; error?: string }>;
+    sms?: Array<{ status: string; error?: string }>;
+  },
+  overallStatus: EmergencyAlertState['status'],
+): string | undefined {
+  if (overallStatus === 'active' || overallStatus === 'partial') {
+    return undefined;
+  }
+
+  const allEntries = [
+    ...(channelResults.telegram ?? []),
+    ...(channelResults.email ?? []),
+    ...(channelResults.fcm ?? []),
+    ...(channelResults.sms ?? []),
+  ];
+  const nonSkipped = allEntries.filter((r) => r.status !== 'skipped');
+  if (nonSkipped.length === 0) {
+    return 'No eligible caregiver destinations or notification consent granted.';
+  }
+
+  const failedErrors = nonSkipped
+    .filter((r) => r.status === 'failed' && r.error)
+    .map((r) => r.error as string);
+  if (failedErrors.length > 0) {
+    return `All emergency notification channels failed (${failedErrors[0]}).`;
+  }
+
+  return 'No notification channels are configured or able to deliver alerts.';
 }

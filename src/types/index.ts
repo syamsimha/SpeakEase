@@ -147,6 +147,10 @@ export interface EmergencyCaregiver {
   slot: CaregiverSlotNumber;
   name: string;
   phone: string;
+  email?: string;
+  telegramChatId?: string;
+  fcmToken?: string;
+  notificationConsent?: boolean;
   updatedAt?: number;
 }
 
@@ -210,6 +214,12 @@ export type EmergencyWorkflowStatus =
   | 'partial'
   | 'attention-needed';
 
+export interface ChannelStatusSummary {
+  slot: number;
+  status: string;
+  error?: string;
+}
+
 export interface EmergencyAlertState {
   status: EmergencyWorkflowStatus;
   emergencyTypeId: string;
@@ -221,6 +231,12 @@ export interface EmergencyAlertState {
   callStatuses: Record<CaregiverSlotNumber, CallAttemptStatus>;
   callQueueIndex: number | null;
   lastError?: string;
+  channelResults?: {
+    telegram: ChannelStatusSummary[];
+    email: ChannelStatusSummary[];
+    fcm: ChannelStatusSummary[];
+    sms: ChannelStatusSummary[];
+  };
 }
 
 export interface SmsServiceStatus {
